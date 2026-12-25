@@ -24,6 +24,8 @@ class Inspector(tk.Tk):
         self.render_pos = 0
         self.render_target = None
         self.render_generation = 0
+        self.search_busy = False
+        self.search_text = ""
 
         bar = ttk.Frame(self, padding=10); bar.pack(fill="x")
         self.path = tk.StringVar()
@@ -42,7 +44,8 @@ class Inspector(tk.Tk):
         self.query = tk.StringVar()
         ttk.Label(sf, text="搜索文字").pack(side="left")
         e = ttk.Entry(sf, textvariable=self.query); e.pack(side="left", fill="x", expand=True, padx=6)
-        e.bind("<KeyRelease>", lambda _: self.render_strings())
+        e.bind("<Return>", lambda _: self.search_strings())
+        ttk.Button(sf, text="确认搜索", command=self.search_strings).pack(side="left", padx=(0,6))
         ttk.Button(sf, text="导出 CSV", command=self.export_strings).pack(side="right")
         self.st = self.tree(a, ("file","offset","encoding","text"), ("文件","字节偏移","编码","文字"), (260,100,110,550))
         ttk.Button(b, text="导出 CSV", command=self.export_events).pack(anchor="e", padx=6, pady=6)
@@ -113,12 +116,45 @@ class Inspector(tk.Tk):
         except Exception as ex:
             self.q.put(("scan_error",str(ex)))
 
-    def render_strings(self):
+    def search_strings(self):
+        # Entry edits are inert: only this explicit action commits and runs a search.
+        if self.search_busy:
+            self.status.set("搜索正在后台执行，请稍候。")
+            return
+        self.search_text = self.query.get().strip()
         self.render_generation += 1
-        self.render_target=self.st
-        self.render_rows=[r for r in self.strings if not self.query.get().casefold() or self.query.get().casefold() in r[3].casefold()]
-        self.render_pos=0
+        generation = self.render_generation
+        term = self.search_text.casefold()
+        snapshot = list(self.strings)
+        self.search_busy = True
+        self.render_target = None
+        self.render_rows = []
+        self.render_pos = 0
         self.st.delete(*self.st.get_children())
+        self.status.set("正在后台搜索……")
+        self.tasks.submit(self.search_worker, snapshot, term, generation,
+                          task_name="字符串搜索")
+
+    def search_worker(self, ctx, rows, term, generation):
+        batch = []
+        matched = 0
+        for i, row in enumerate(rows):
+            if i % 500 == 0:
+                ctx.checkpoint()
+            if not term or term in row[3].casefold():
+                batch.append(row)
+                matched += 1
+                if len(batch) >= 250:
+                    self.q.put(("search_batch", (generation, batch)))
+                    batch = []
+        if batch:
+            self.q.put(("search_batch", (generation, batch)))
+        self.q.put(("search_done", (generation, matched)))
+
+    def render_strings(self):
+        # Refresh after a scan using the last explicitly confirmed search term.
+        self.query.set(self.search_text)
+        self.search_strings()
 
     def render_chunk(self):
         if self.render_target is None: return
@@ -190,6 +226,17 @@ class Inspector(tk.Tk):
             elif kind=="scan_error":
                 self.scan_busy=False; self.scan_btn.state(["!disabled"])
                 self.status.set("扫描失败："+data)
+            elif kind=="search_batch":
+                generation, batch = data
+                if generation == self.render_generation:
+                    self.render_rows.extend(batch)
+            elif kind=="search_done":
+                generation, matched = data
+                if generation == self.render_generation:
+                    self.search_busy=False
+                    self.render_target=self.st
+                    self.render_pos=0
+                    self.status.set("搜索完成：%d 条匹配结果。"%matched)
             elif kind=="event":
                 self.events.append(data)
                 if len(self.events)>10000: self.events=self.events[-10000:]
