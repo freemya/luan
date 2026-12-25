@@ -78,6 +78,13 @@ class TaskManager:
         handle = TaskHandle(task_id, future, cancel_event)
         with self._lock:
             self._handles[task_id] = handle
+        def cleanup(completed):
+            # A queued future cancelled before invoke() starts never reaches its finally block.
+            if completed.cancelled():
+                self._slots.release()
+            with self._lock:
+                self._handles.pop(task_id, None)
+        future.add_done_callback(cleanup)
         return handle
 
     def cancel_all(self):
