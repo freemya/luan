@@ -132,6 +132,9 @@ class Inspector(tk.Tk):
         self.event_page_entry.bind("<Return>", lambda _: self.go_event_page_input())
         ttk.Label(enav, text="页").pack(side="left")
         self.event_page_go_btn = ttk.Button(enav, text="跳转", command=self.go_event_page_input); self.event_page_go_btn.pack(side="left", padx=4)
+        self.refresh_runtime_stores()
+        if self.events_db:
+            self.go_event_page(0)
         self.after(80, self.drain)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -284,11 +287,7 @@ class Inspector(tk.Tk):
             new_root.mkdir(parents=True, exist_ok=True)
             self.scan_root = new_root
             self.scan_root_text.set(str(new_root))
-            self.settings_path.parent.mkdir(parents=True, exist_ok=True)
-            self.settings_path.write_text(
-                json.dumps({"scan_root": str(new_root)}, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
+            self.save_runtime_root_setting()
             self.scan_db = ""
             self.result_total = 0
             self.result_page = 0
