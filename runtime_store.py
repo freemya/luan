@@ -10,12 +10,13 @@ def create_event_store(path):
             time TEXT NOT NULL, pid INTEGER NOT NULL,
             kind TEXT NOT NULL, detail TEXT NOT NULL
         )""")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_events_dedupe ON events(pid,kind,detail)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_events_id ON events(id)")
     return str(path)
 
 def insert_event(path,row):
     with sqlite3.connect(path,timeout=30) as db:
-        db.execute("INSERT INTO events(time,pid,kind,detail) VALUES(?,?,?,?)",row)
+        db.execute("INSERT OR IGNORE INTO events(time,pid,kind,detail) VALUES(?,?,?,?)",row)
 
 def read_event_page(path,page=0,page_size=150):
     page=max(0,int(page)); page_size=max(1,min(500,int(page_size)))
