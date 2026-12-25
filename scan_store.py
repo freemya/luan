@@ -14,6 +14,7 @@ def create_store(path):
             encoding TEXT NOT NULL,
             text TEXT NOT NULL
         )""")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_strings_dedupe ON strings(offset, encoding, text)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_strings_text ON strings(text)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_strings_file_offset ON strings(file, offset)")
         db.execute("""CREATE TABLE IF NOT EXISTS metadata (
@@ -26,7 +27,7 @@ def insert_rows(path, rows):
         return 0
     with sqlite3.connect(path, timeout=30) as db:
         db.executemany(
-            "INSERT INTO strings(file, offset, encoding, text) VALUES(?,?,?,?)",
+            "INSERT OR IGNORE INTO strings(file, offset, encoding, text) VALUES(?,?,?,?)",
             rows
         )
     return len(rows)
