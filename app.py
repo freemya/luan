@@ -8,22 +8,34 @@ class Inspector(tk.Tk):
         super().__init__()
         self.title("Luan Runtime Inspector")
         self.geometry("1080x720")
-        self.proc = None
-        self.running = False
         self.q = queue.Queue()
+        self.proc = None
+        self.monitor_stop = threading.Event()
+        self.scan_cancel = threading.Event()
+        self.scan_busy = False
+        self.running = False
         self.seen = set()
+        self.seen_lock = threading.Lock()
         self.strings = []
+        self.events = []
+        self.render_rows = []
+        self.render_pos = 0
+        self.render_target = None
+        self.render_generation = 0
+
         bar = ttk.Frame(self, padding=10); bar.pack(fill="x")
         self.path = tk.StringVar()
         ttk.Entry(bar, textvariable=self.path).pack(side="left", fill="x", expand=True)
         ttk.Button(bar, text="选择 EXE/DLL", command=self.choose).pack(side="left", padx=4)
-        ttk.Button(bar, text="扫描多语言文字", command=self.scan).pack(side="left", padx=4)
+        self.scan_btn = ttk.Button(bar, text="后台扫描文字", command=self.scan); self.scan_btn.pack(side="left", padx=4)
         ttk.Button(bar, text="启动并监控", command=self.launch).pack(side="left", padx=4)
         ttk.Button(bar, text="停止采样", command=self.stop).pack(side="left", padx=4)
+        ttk.Button(bar, text="取消扫描", command=self.cancel_scan).pack(side="left", padx=4)
         self.status = tk.StringVar(value="请选择你有权分析的 EXE 或 DLL。")
         ttk.Label(self, textvariable=self.status, padding=8).pack(fill="x")
         tabs = ttk.Notebook(self); tabs.pack(fill="both", expand=True, padx=10, pady=8)
-        a, b = ttk.Frame(tabs), ttk.Frame(tabs); tabs.add(a, text="多语言字符串"); tabs.add(b, text="运行行为")
+        a, b = ttk.Frame(tabs), ttk.Frame(tabs)
+        tabs.add(a, text="多语言字符串"); tabs.add(b, text="运行行为")
         sf = ttk.Frame(a, padding=6); sf.pack(fill="x")
         self.query = tk.StringVar()
         ttk.Label(sf, text="搜索文字").pack(side="left")
@@ -33,7 +45,8 @@ class Inspector(tk.Tk):
         self.st = self.tree(a, ("file","offset","encoding","text"), ("文件","字节偏移","编码","文字"), (260,100,110,550))
         ttk.Button(b, text="导出 CSV", command=self.export_events).pack(anchor="e", padx=6, pady=6)
         self.et = self.tree(b, ("time","pid","kind","detail"), ("时间","PID","类型","详情"), (140,70,120,680))
-        self.after(200, self.drain)
+        self.after(80, self.drain)
+        self.protocol("WM_DELETE_WINDOW", self.close)
 
     def tree(self, parent, cols, heads, widths):
         f=ttk.Frame(parent); f.pack(fill="both",expand=True)
@@ -42,7 +55,8 @@ class Inspector(tk.Tk):
         sy=ttk.Scrollbar(f,orient="vertical",command=t.yview); sx=ttk.Scrollbar(f,orient="horizontal",command=t.xview)
         t.configure(yscrollcommand=sy.set,xscrollcommand=sx.set)
         t.grid(row=0,column=0,sticky="nsew"); sy.grid(row=0,column=1,sticky="ns"); sx.grid(row=1,column=0,sticky="ew")
-        f.rowconfigure(0,weight=1); f.columnconfigure(0,weight=1); return t
+        f.rowconfigure(0,weight=1); f.columnconfigure(0,weight=1)
+        return t
 
     def choose(self):
         p=filedialog.askopenfilename(filetypes=[("Programs","*.exe *.dll"),("All files","*.*")])
@@ -50,20 +64,30 @@ class Inspector(tk.Tk):
 
     def scan(self):
         p=self.path.get().strip()
-        if not os.path.isfile(p): messagebox.showwarning("提示","请选择有效文件。"); return
-        self.status.set("正在扫描……")
+        if not os.path.isfile(p):
+            messagebox.showwarning("提示","请选择有效文件。"); return
+        if self.scan_busy:
+            self.status.set("扫描任务正在后台运行；可点击“取消扫描”。"); return
+        self.scan_busy=True; self.scan_cancel.clear(); self.scan_btn.state(["disabled"])
+        self.strings=[]; self.status.set("后台扫描中，界面仍可操作……")
         threading.Thread(target=self.scan_worker,args=(p,),daemon=True).start()
 
+    def cancel_scan(self):
+        self.scan_cancel.set()
+        self.status.set("已请求取消扫描，后台线程将在当前处理块结束后退出。")
+
     def scan_worker(self,p):
-        rows=[]
         try:
             data=Path(p).read_bytes()
-            if len(data)>256*1024*1024: raise ValueError("文件超过 256 MB，暂不扫描")
-            def add(raw,enc,step):
-                try: s=raw.decode(enc,errors="ignore")
+            if len(data)>256*1024*1024:
+                raise ValueError("文件超过 256 MB，暂不扫描")
+            rows=[]
+            def add(enc,step):
+                try: s=data.decode(enc,errors="ignore")
                 except Exception: return
                 start=None; buf=[]
                 for i,ch in enumerate(s):
+                    if self.scan_cancel.is_set(): return
                     if ch.isprintable() and ch not in "\r\n\t":
                         if start is None: start=i
                         buf.append(ch)
@@ -71,20 +95,38 @@ class Inspector(tk.Tk):
                         if len(buf)>=4: rows.append((p,start*step,enc,"".join(buf)))
                         start=None; buf=[]
                 if len(buf)>=4: rows.append((p,start*step,enc,"".join(buf)))
-            add(data,"utf-8",1)
-            add(data,"utf-16le",2)
-            add(data,"gbk",1)
+            for enc,step in (("utf-8",1),("utf-16le",2),("gbk",1)):
+                if self.scan_cancel.is_set(): break
+                add(enc,step)
             unique=[]; seen=set()
             for r in rows:
                 k=(r[1],r[2],r[3])
                 if k not in seen: seen.add(k); unique.append(r)
-            self.q.put(("strings",unique))
-        except Exception as ex: self.q.put(("status","扫描失败："+str(ex)))
+            # Deliver in small batches; never build thousands of widgets in one UI callback.
+            for i in range(0,len(unique),250):
+                if self.scan_cancel.is_set(): break
+                self.q.put(("string_batch",unique[i:i+250]))
+            self.q.put(("scan_done",("已取消" if self.scan_cancel.is_set() else "扫描完成",len(unique))))
+        except Exception as ex:
+            self.q.put(("scan_error",str(ex)))
 
     def render_strings(self):
-        self.st.delete(*self.st.get_children()); q=self.query.get().casefold()
-        for r in self.strings:
-            if not q or q in r[3].casefold(): self.st.insert("","end",values=r)
+        self.render_generation += 1
+        self.render_target=self.st
+        self.render_rows=[r for r in self.strings if not self.query.get().casefold() or self.query.get().casefold() in r[3].casefold()]
+        self.render_pos=0
+        self.st.delete(*self.st.get_children())
+
+    def render_chunk(self):
+        if self.render_target is None: return
+        end=min(self.render_pos+150,len(self.render_rows))
+        for r in self.render_rows[self.render_pos:end]:
+            self.render_target.insert("","end",values=r)
+        self.render_pos=end
+        if self.render_pos<len(self.render_rows):
+            self.after(1,self.render_chunk)
+        else:
+            self.render_target=None
 
     def launch(self):
         p=self.path.get().strip()
@@ -92,21 +134,25 @@ class Inspector(tk.Tk):
             messagebox.showwarning("提示","请选择有效 EXE。"); return
         try:
             self.proc=subprocess.Popen([p],cwd=os.path.dirname(p) or None)
-            self.running=True; self.seen.clear()
-            self.status.set("已启动 PID %s，正在轮询可观察到的进程、文件句柄和网络连接。"%self.proc.pid)
-            threading.Thread(target=self.monitor,daemon=True).start()
+            self.monitor_stop.clear(); self.running=True
+            with self.seen_lock: self.seen.clear()
+            self.status.set("已启动 PID %s，后台监控中。"%self.proc.pid)
+            threading.Thread(target=self.monitor,args=(self.proc.pid,),daemon=True).start()
         except Exception as ex: messagebox.showerror("启动失败",str(ex))
 
     def stop(self):
-        self.running=False; self.status.set("已停止采样，目标程序不会自动关闭。")
+        self.monitor_stop.set(); self.running=False
+        self.status.set("已停止后台采样，目标程序不会自动关闭。")
 
-    def monitor(self):
-        root=self.proc.pid
-        while self.running:
-            try: ps=[psutil.Process(root)]; ps += ps[0].children(recursive=True)
+    def monitor(self,root):
+        while not self.monitor_stop.is_set():
+            try:
+                rootp=psutil.Process(root)
+                ps=[rootp]+rootp.children(recursive=True)
             except (psutil.NoSuchProcess,psutil.AccessDenied):
-                self.q.put(("status","目标进程已退出或无法访问。")); self.running=False; break
+                self.q.put(("status","目标进程已退出或无法访问。")); break
             for p in ps:
+                if self.monitor_stop.is_set(): break
                 try:
                     self.record(p.pid,"进程",p.name()+" | "+str(p.exe()))
                     for f in p.open_files(): self.record(p.pid,"文件句柄",f.path)
@@ -114,33 +160,67 @@ class Inspector(tk.Tk):
                         remote=(c.raddr.ip+":"+str(c.raddr.port)) if c.raddr else "无远端"
                         self.record(p.pid,"网络连接",c.status+" "+str(c.laddr)+" -> "+remote)
                 except (psutil.NoSuchProcess,psutil.AccessDenied,psutil.ZombieProcess): pass
-            time.sleep(1.5)
+            self.monitor_stop.wait(2.0)
+        self.running=False
 
     def record(self,pid,kind,detail):
         key=(pid,kind,detail)
-        if key not in self.seen:
-            self.seen.add(key); self.q.put(("event",(time.strftime("%H:%M:%S"),pid,kind,detail)))
+        with self.seen_lock:
+            if key in self.seen: return
+            self.seen.add(key)
+        self.q.put(("event",(time.strftime("%H:%M:%S"),pid,kind,detail)))
 
     def drain(self):
-        try:
-            while True:
-                kind,data=self.q.get_nowait()
-                if kind=="strings":
-                    self.strings=data; self.render_strings()
-                    self.status.set("扫描完成：%d 条候选字符串。偏移为文件字节偏移，不是源码行号。"%len(data))
-                elif kind=="event": self.et.insert("","end",values=data)
-                else: self.status.set(data)
-        except queue.Empty: pass
-        self.after(200,self.drain)
+        # Bound UI work per tick so a burst of monitor events cannot freeze Tk.
+        processed=0
+        while processed<400:
+            try: kind,data=self.q.get_nowait()
+            except queue.Empty: break
+            processed+=1
+            if kind=="string_batch":
+                self.strings.extend(data)
+            elif kind=="scan_done":
+                self.scan_busy=False; self.scan_btn.state(["!disabled"])
+                self.render_strings()
+                self.status.set("%s：%d 条候选字符串。"%(data[0],data[1]))
+            elif kind=="scan_error":
+                self.scan_busy=False; self.scan_btn.state(["!disabled"])
+                self.status.set("扫描失败："+data)
+            elif kind=="event":
+                self.events.append(data)
+                if len(self.events)>10000: self.events=self.events[-10000:]
+                self.et.insert("","end",values=data)
+                children=self.et.get_children()
+                if len(children)>5000: self.et.delete(children[0])
+            elif kind=="status": self.status.set(data)
+        if self.render_target is not None:
+            self.render_chunk()
+        self.after(80,self.drain)
 
-    def save(self,rows,headers,name):
-        if not rows: messagebox.showinfo("提示","没有可导出的记录。"); return
+    def export_async(self,rows,headers,name):
+        if not rows:
+            messagebox.showinfo("提示","没有可导出的记录。"); return
         p=filedialog.asksaveasfilename(defaultextension=".csv",initialfile=name,filetypes=[("CSV","*.csv")])
-        if p:
-            with open(p,"w",newline="",encoding="utf-8-sig") as f: w=csv.writer(f); w.writerow(headers); w.writerows(rows)
-            messagebox.showinfo("完成","已导出："+p)
+        if not p: return
+        snapshot=list(rows)
+        self.status.set("正在后台导出 CSV……")
+        def worker():
+            try:
+                with open(p,"w",newline="",encoding="utf-8-sig") as f:
+                    w=csv.writer(f); w.writerow(headers); w.writerows(snapshot)
+                self.q.put(("status","CSV 导出完成："+p))
+            except Exception as ex: self.q.put(("status","导出失败："+str(ex)))
+        threading.Thread(target=worker,daemon=True).start()
 
-    def export_strings(self): self.save(self.strings,("文件","字节偏移","编码","文字"),"strings.csv")
-    def export_events(self): self.save([self.et.item(i,"values") for i in self.et.get_children()],("时间","PID","类型","详情"),"events.csv")
+    def export_strings(self):
+        self.export_async(self.strings,("文件","字节偏移","编码","文字"),"strings.csv")
 
-if __name__=="__main__": Inspector().mainloop()
+    def export_events(self):
+        self.export_async(self.events,("时间","PID","类型","详情"),"events.csv")
+
+    def close(self):
+        self.monitor_stop.set(); self.scan_cancel.set()
+        self.destroy()
+
+if __name__=="__main__":
+    Inspector().mainloop()
