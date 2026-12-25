@@ -91,7 +91,7 @@ class Inspector(tk.Tk):
 
     def cancel_scan(self):
         if self.scan_handle and not self.scan_handle.done:
-            self.scan_handle.cancel()
+            self.scan_handle.cancel_event.set()
             self.status.set("已请求取消；正在结束当前数据块…")
         else:
             self.status.set("当前没有正在运行的扫描。")
@@ -201,7 +201,7 @@ class Inspector(tk.Tk):
             self.render_target.insert("","end",values=r)
         self.render_pos=end
         if self.render_pos<len(self.render_rows):
-            self.after(10,self.render_chunk)
+            self.after(20,self.render_chunk)
         else:
             self.render_target=None
 
@@ -334,7 +334,7 @@ class Inspector(tk.Tk):
 
     def close(self):
         self.monitor_stop.set(); self.scan_cancel.set()
-        if self.scan_handle: self.scan_handle.cancel()
+        if self.scan_handle: self.scan_handle.cancel_event.set()
         self.tasks.shutdown(wait=False)
         self.destroy()
 
