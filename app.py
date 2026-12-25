@@ -2,6 +2,7 @@ import os, time, queue, threading, subprocess, tkinter as tk, csv
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 import psutil
+from core_runtime import TaskManager
 
 class Inspector(tk.Tk):
     def __init__(self):
@@ -9,6 +10,7 @@ class Inspector(tk.Tk):
         self.title("Luan Runtime Inspector")
         self.geometry("1080x720")
         self.q = queue.Queue()
+        self.tasks = TaskManager(self.q, max_workers=4, max_pending=32)
         self.proc = None
         self.monitor_stop = threading.Event()
         self.scan_cancel = threading.Event()
@@ -70,13 +72,13 @@ class Inspector(tk.Tk):
             self.status.set("扫描任务正在后台运行；可点击“取消扫描”。"); return
         self.scan_busy=True; self.scan_cancel.clear(); self.scan_btn.state(["disabled"])
         self.strings=[]; self.status.set("后台扫描中，界面仍可操作……")
-        threading.Thread(target=self.scan_worker,args=(p,),daemon=True).start()
+        self.tasks.submit(self.scan_worker, p, task_name="多语言字符串扫描")
 
     def cancel_scan(self):
         self.scan_cancel.set()
         self.status.set("已请求取消扫描，后台线程将在当前处理块结束后退出。")
 
-    def scan_worker(self,p):
+    def scan_worker(self,ctx,p):
         try:
             data=Path(p).read_bytes()
             if len(data)>256*1024*1024:
@@ -87,6 +89,7 @@ class Inspector(tk.Tk):
                 except Exception: return
                 start=None; buf=[]
                 for i,ch in enumerate(s):
+                    ctx.checkpoint()
                     if self.scan_cancel.is_set(): return
                     if ch.isprintable() and ch not in "\r\n\t":
                         if start is None: start=i
@@ -137,15 +140,16 @@ class Inspector(tk.Tk):
             self.monitor_stop.clear(); self.running=True
             with self.seen_lock: self.seen.clear()
             self.status.set("已启动 PID %s，后台监控中。"%self.proc.pid)
-            threading.Thread(target=self.monitor,args=(self.proc.pid,),daemon=True).start()
+            self.tasks.submit(self.monitor, self.proc.pid, task_name="进程行为监控")
         except Exception as ex: messagebox.showerror("启动失败",str(ex))
 
     def stop(self):
         self.monitor_stop.set(); self.running=False
         self.status.set("已停止后台采样，目标程序不会自动关闭。")
 
-    def monitor(self,root):
+    def monitor(self,ctx,root):
         while not self.monitor_stop.is_set():
+            ctx.checkpoint()
             try:
                 rootp=psutil.Process(root)
                 ps=[rootp]+rootp.children(recursive=True)
@@ -204,13 +208,14 @@ class Inspector(tk.Tk):
         if not p: return
         snapshot=list(rows)
         self.status.set("正在后台导出 CSV……")
-        def worker():
+        def worker(ctx):
             try:
+                ctx.checkpoint()
                 with open(p,"w",newline="",encoding="utf-8-sig") as f:
                     w=csv.writer(f); w.writerow(headers); w.writerows(snapshot)
                 self.q.put(("status","CSV 导出完成："+p))
             except Exception as ex: self.q.put(("status","导出失败："+str(ex)))
-        threading.Thread(target=worker,daemon=True).start()
+        self.tasks.submit(worker, task_name="CSV 导出")
 
     def export_strings(self):
         self.export_async(self.strings,("文件","字节偏移","编码","文字"),"strings.csv")
@@ -220,6 +225,7 @@ class Inspector(tk.Tk):
 
     def close(self):
         self.monitor_stop.set(); self.scan_cancel.set()
+        self.tasks.shutdown(wait=False)
         self.destroy()
 
 if __name__=="__main__":
