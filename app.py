@@ -1,19 +1,20 @@
-import os, time, queue, threading, subprocess, tkinter as tk, csv
+import os, time, queue, threading, subprocess, tkinter as tk, csv, codecs
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 import psutil
-from core_runtime import TaskManager
+from core_runtime import TaskManager, TaskCancelled
 
 class Inspector(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Luan Runtime Inspector")
         self.geometry("1080x720")
-        self.q = queue.Queue()
+        self.q = queue.Queue(maxsize=2048)
         self.tasks = TaskManager(self.q, max_workers=4, max_pending=32)
         self.proc = None
         self.monitor_stop = threading.Event()
         self.scan_cancel = threading.Event()
+        self.scan_handle = None
         self.scan_busy = False
         self.running = False
         self.seen = set()
@@ -37,6 +38,11 @@ class Inspector(tk.Tk):
         ttk.Button(bar, text="取消扫描", command=self.cancel_scan).pack(side="left", padx=4)
         self.status = tk.StringVar(value="请选择你有权分析的 EXE 或 DLL。")
         ttk.Label(self, textvariable=self.status, padding=8).pack(fill="x")
+        pf = ttk.Frame(self, padding=(10, 0, 10, 6)); pf.pack(fill="x")
+        self.progress = ttk.Progressbar(pf, mode="determinate", maximum=100)
+        self.progress.pack(side="left", fill="x", expand=True)
+        self.progress_text = tk.StringVar(value="空闲")
+        ttk.Label(pf, textvariable=self.progress_text, width=28, anchor="e").pack(side="right", padx=(8, 0))
         tabs = ttk.Notebook(self); tabs.pack(fill="both", expand=True, padx=10, pady=8)
         a, b = ttk.Frame(tabs), ttk.Frame(tabs)
         tabs.add(a, text="多语言字符串"); tabs.add(b, text="运行行为")
@@ -74,45 +80,73 @@ class Inspector(tk.Tk):
         if self.scan_busy:
             self.status.set("扫描任务正在后台运行；可点击“取消扫描”。"); return
         self.scan_busy=True; self.scan_cancel.clear(); self.scan_btn.state(["disabled"])
-        self.strings=[]; self.status.set("后台扫描中，界面仍可操作……")
-        self.tasks.submit(self.scan_worker, p, task_name="多语言字符串扫描")
+        self.strings=[]; self.progress.configure(value=0, maximum=100)
+        self.progress_text.set("准备扫描… 0%")
+        self.status.set("正在后台扫描文件；界面仍可操作。")
+        try:
+            self.scan_handle=self.tasks.submit(self.scan_worker, p, task_name="多语言字符串扫描")
+        except Exception as ex:
+            self.scan_busy=False; self.scan_btn.state(["!disabled"])
+            self.status.set("无法启动扫描："+str(ex))
 
     def cancel_scan(self):
-        self.scan_cancel.set()
-        self.status.set("已请求取消扫描，后台线程将在当前处理块结束后退出。")
+        if self.scan_handle and not self.scan_handle.done:
+            self.scan_handle.cancel()
+            self.status.set("已请求取消；正在结束当前数据块…")
+        else:
+            self.status.set("当前没有正在运行的扫描。")
 
     def scan_worker(self,ctx,p):
+        # Stream each encoding in bounded chunks; avoid decoding the whole file.
+        batch=[]; seen=set(); found=0; chunk_size=1024*1024
+        file_size=os.path.getsize(p)
+        encodings=("utf-8","utf-16le","gbk")
         try:
-            data=Path(p).read_bytes()
-            if len(data)>256*1024*1024:
-                raise ValueError("文件超过 256 MB，暂不扫描")
-            rows=[]
-            def add(enc,step):
-                try: s=data.decode(enc,errors="ignore")
-                except Exception: return
-                start=None; buf=[]
-                for i,ch in enumerate(s):
-                    ctx.checkpoint()
-                    if self.scan_cancel.is_set(): return
-                    if ch.isprintable() and ch not in "\r\n\t":
-                        if start is None: start=i
-                        buf.append(ch)
-                    else:
-                        if len(buf)>=4: rows.append((p,start*step,enc,"".join(buf)))
-                        start=None; buf=[]
-                if len(buf)>=4: rows.append((p,start*step,enc,"".join(buf)))
-            for enc,step in (("utf-8",1),("utf-16le",2),("gbk",1)):
-                if self.scan_cancel.is_set(): break
-                add(enc,step)
-            unique=[]; seen=set()
-            for r in rows:
-                k=(r[1],r[2],r[3])
-                if k not in seen: seen.add(k); unique.append(r)
-            # Deliver in small batches; never build thousands of widgets in one UI callback.
-            for i in range(0,len(unique),250):
-                if self.scan_cancel.is_set(): break
-                self.q.put(("string_batch",unique[i:i+250]))
-            self.q.put(("scan_done",("已取消" if self.scan_cancel.is_set() else "扫描完成",len(unique))))
+            for enc_index,enc in enumerate(encodings):
+                decoder=codecs.getincrementaldecoder(enc)(errors="ignore")
+                byte_pos=0; run_start=None; run=[]
+                with open(p,"rb") as f:
+                    while True:
+                        ctx.checkpoint()
+                        raw=f.read(chunk_size)
+                        if not raw: break
+                        decoded=decoder.decode(raw,final=False)
+                        for ch in decoded:
+                            if ch.isprintable() and ch not in "\r\n\t":
+                                if run_start is None: run_start=byte_pos
+                                run.append(ch)
+                            else:
+                                if len(run)>=4:
+                                    row=(p,run_start,enc,"".join(run)); key=(row[1],row[2],row[3])
+                                    if key not in seen: seen.add(key); batch.append(row); found+=1
+                                run_start=None; run=[]
+                            try: byte_pos += len(ch.encode(enc))
+                            except UnicodeEncodeError: byte_pos += 1 if enc!="utf-16le" else 2
+                        if len(batch)>=250:
+                            self.q.put(("string_batch",batch)); batch=[]
+                        ctx.progress(enc_index*file_size+f.tell(), max(1,file_size*3), "扫描 "+enc)
+                    tail=decoder.decode(b"",final=True)
+                    for ch in tail:
+                        if ch.isprintable() and ch not in "\r\n\t":
+                            if run_start is None: run_start=byte_pos
+                            run.append(ch)
+                        else:
+                            if len(run)>=4:
+                                row=(p,run_start,enc,"".join(run)); key=(row[1],row[2],row[3])
+                                if key not in seen: seen.add(key); batch.append(row); found+=1
+                            run_start=None; run=[]
+                        try: byte_pos += len(ch.encode(enc))
+                        except UnicodeEncodeError: byte_pos += 1 if enc!="utf-16le" else 2
+                    if len(run)>=4:
+                        row=(p,run_start,enc,"".join(run)); key=(row[1],row[2],row[3])
+                        if key not in seen: seen.add(key); batch.append(row); found+=1
+                    if batch:
+                        self.q.put(("string_batch",batch)); batch=[]
+                ctx.progress((enc_index+1)*file_size, max(1,file_size*3), "完成 "+enc)
+            self.q.put(("scan_done",("完成",found)))
+        except TaskCancelled:
+            if batch: self.q.put(("string_batch",batch))
+            self.q.put(("scan_done",("未完成（已取消）",found)))
         except Exception as ex:
             self.q.put(("scan_error",str(ex)))
 
@@ -132,6 +166,8 @@ class Inspector(tk.Tk):
         self.render_pos = 0
         self.st.delete(*self.st.get_children())
         self.status.set("正在后台搜索……")
+        self.progress.configure(value=0, maximum=100)
+        self.progress_text.set("搜索中…")
         self.tasks.submit(self.search_worker, snapshot, term, generation,
                           task_name="字符串搜索")
 
@@ -141,6 +177,7 @@ class Inspector(tk.Tk):
         for i, row in enumerate(rows):
             if i % 500 == 0:
                 ctx.checkpoint()
+                ctx.progress(i, max(1, len(rows)), "搜索字符串")
             if not term or term in row[3].casefold():
                 batch.append(row)
                 matched += 1
@@ -149,6 +186,7 @@ class Inspector(tk.Tk):
                     batch = []
         if batch:
             self.q.put(("search_batch", (generation, batch)))
+        ctx.progress(len(rows), max(1, len(rows)), "搜索完成")
         self.q.put(("search_done", (generation, matched)))
 
     def render_strings(self):
@@ -163,7 +201,7 @@ class Inspector(tk.Tk):
             self.render_target.insert("","end",values=r)
         self.render_pos=end
         if self.render_pos<len(self.render_rows):
-            self.after(1,self.render_chunk)
+            self.after(10,self.render_chunk)
         else:
             self.render_target=None
 
@@ -213,19 +251,41 @@ class Inspector(tk.Tk):
     def drain(self):
         # Bound UI work per tick so a burst of monitor events cannot freeze Tk.
         processed=0
-        while processed<400:
+        while processed<100:
             try: kind,data=self.q.get_nowait()
             except queue.Empty: break
             processed+=1
-            if kind=="string_batch":
+            if kind=="task_progress":
+                total=data.get("total") or 0; current=data.get("current") or 0
+                pct=min(100,int(current*100/total)) if total else 0
+                self.progress.configure(value=pct)
+                self.progress_text.set("%s %d%%"%(data.get("message") or "后台任务",pct))
+            elif kind=="task_cancelled":
+                if self.scan_busy:
+                    self.scan_busy=False; self.scan_handle=None; self.scan_btn.state(["!disabled"])
+                    self.status.set("扫描未完成：任务已取消，已收集 %d 条候选字符串。"%len(self.strings))
+                    self.progress_text.set("已取消")
+                if self.search_busy:
+                    self.search_busy=False; self.status.set("搜索未完成：任务已取消。")
+            elif kind=="task_failed":
+                self.status.set("后台任务失败："+data.get("error","未知错误"))
+            elif kind=="string_batch":
                 self.strings.extend(data)
             elif kind=="scan_done":
-                self.scan_busy=False; self.scan_btn.state(["!disabled"])
-                self.render_strings()
-                self.status.set("%s：%d 条候选字符串。"%(data[0],data[1]))
+                self.scan_busy=False; self.scan_handle=None; self.scan_btn.state(["!disabled"])
+                self.progress.configure(value=100 if data[0]=="完成" else self.progress["value"])
+                self.progress_text.set("扫描完成" if data[0]=="完成" else "扫描未完成")
+                if data[0]=="完成" and data[1]>0:
+                    self.render_strings()
+                    self.status.set("扫描完成：发现 %d 条候选字符串。"%data[1])
+                elif data[0]=="完成":
+                    self.status.set("扫描完成，但没有发现可显示的字符串（文件可能经过压缩、加密或不含明文）。")
+                else:
+                    self.status.set("扫描未完成：已取消，已收集 %d 条候选字符串。"%data[1])
             elif kind=="scan_error":
-                self.scan_busy=False; self.scan_btn.state(["!disabled"])
-                self.status.set("扫描失败："+data)
+                self.scan_busy=False; self.scan_handle=None; self.scan_btn.state(["!disabled"])
+                self.progress_text.set("扫描失败")
+                self.status.set("扫描未完成：扫描失败："+data)
             elif kind=="search_batch":
                 generation, batch = data
                 if generation == self.render_generation:
@@ -236,7 +296,9 @@ class Inspector(tk.Tk):
                     self.search_busy=False
                     self.render_target=self.st
                     self.render_pos=0
-                    self.status.set("搜索完成：%d 条匹配结果。"%matched)
+                    self.progress.configure(value=100)
+                    self.progress_text.set("搜索完成")
+                    self.status.set("搜索完成：%d 条匹配结果。"%matched if matched else "搜索完成，但没有匹配结果。")
             elif kind=="event":
                 self.events.append(data)
                 if len(self.events)>10000: self.events=self.events[-10000:]
@@ -272,6 +334,7 @@ class Inspector(tk.Tk):
 
     def close(self):
         self.monitor_stop.set(); self.scan_cancel.set()
+        if self.scan_handle: self.scan_handle.cancel()
         self.tasks.shutdown(wait=False)
         self.destroy()
 
