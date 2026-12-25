@@ -117,7 +117,7 @@ class Inspector(tk.Tk):
             self.status.set("当前没有正在运行的扫描。")
 
     def scan_worker(self,ctx,p):
-        batch=[]; seen=set(); found=0; chunk_size=1024*1024
+        batch=[]; found=0; chunk_size=1024*1024
         file_size=os.path.getsize(p)
         encodings=("utf-8","utf-16le","gbk")
         stamp=datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
@@ -142,8 +142,7 @@ class Inspector(tk.Tk):
                                 run.append(ch)
                             else:
                                 if len(run)>=4:
-                                    row=(p,run_start,enc,"".join(run)); key=(row[1],row[2],row[3])
-                                    if key not in seen: seen.add(key); batch.append(row); found+=1
+                                    row=(p,run_start,enc,"".join(run)); batch.append(row); found+=1
                                 run_start=None; run=[]
                             try: byte_pos += len(ch.encode(enc))
                             except UnicodeEncodeError: byte_pos += 1 if enc!="utf-16le" else 2
@@ -157,14 +156,12 @@ class Inspector(tk.Tk):
                             run.append(ch)
                         else:
                             if len(run)>=4:
-                                row=(p,run_start,enc,"".join(run)); key=(row[1],row[2],row[3])
-                                if key not in seen: seen.add(key); batch.append(row); found+=1
+                                row=(p,run_start,enc,"".join(run)); batch.append(row); found+=1
                             run_start=None; run=[]
                         try: byte_pos += len(ch.encode(enc))
                         except UnicodeEncodeError: byte_pos += 1 if enc!="utf-16le" else 2
                     if len(run)>=4:
-                        row=(p,run_start,enc,"".join(run)); key=(row[1],row[2],row[3])
-                        if key not in seen: seen.add(key); batch.append(row); found+=1
+                        row=(p,run_start,enc,"".join(run)); batch.append(row); found+=1
                     if batch:
                         insert_rows(db_path,batch); batch=[]
                 ctx.progress((enc_index+1)*file_size, max(1,file_size*3), "完成 "+enc)
