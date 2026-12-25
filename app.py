@@ -305,6 +305,64 @@ class Inspector(tk.Tk):
         except Exception as ex:
             messagebox.showerror("无法打开目录", str(ex))
 
+    def save_runtime_root_setting(self):
+        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+        settings = {}
+        try:
+            if self.settings_path.is_file():
+                settings = json.loads(self.settings_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            settings = {}
+        settings["scan_root"] = str(self.scan_root)
+        settings["runtime_root"] = str(self.runtime_root)
+        self.settings_path.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def choose_runtime_root(self):
+        selected = filedialog.askdirectory(title="选择运行行为记录保存目录",
+            initialdir=str(self.runtime_root if self.runtime_root.exists() else self.runtime_root.parent),
+            mustexist=False)
+        if not selected:
+            return
+        try:
+            self.runtime_root = Path(selected).expanduser()
+            self.runtime_root.mkdir(parents=True, exist_ok=True)
+            self.runtime_root_text.set(str(self.runtime_root))
+            self.save_runtime_root_setting()
+            self.refresh_runtime_stores()
+            self.status.set("运行行为保存目录已更改；之后启动监控时将保存到此目录。")
+        except Exception as ex:
+            messagebox.showerror("设置运行行为目录失败", str(ex))
+
+    def open_runtime_root(self):
+        try:
+            self.runtime_root.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(self.runtime_root))
+        except Exception as ex:
+            messagebox.showerror("无法打开运行行为目录", str(ex))
+
+    def refresh_runtime_stores(self):
+        self.runtime_root_text.set(str(self.runtime_root))
+        files = sorted(self.runtime_root.glob("runtime_*.sqlite3"),
+            key=lambda p: p.stat().st_mtime, reverse=True) if self.runtime_root.exists() else []
+        self.runtime_store_paths = {p.name: str(p) for p in files}
+        labels = list(self.runtime_store_paths)
+        self.runtime_combo["values"] = labels
+        if self.events_db and self.events_db in self.runtime_store_paths.values():
+            self.runtime_choice.set(Path(self.events_db).name)
+        elif labels and not self.events_db:
+            self.runtime_choice.set(labels[0])
+            self.events_db = self.runtime_store_paths[labels[0]]
+
+    def select_runtime_store(self):
+        selected = self.runtime_store_paths.get(self.runtime_choice.get(), "")
+        if not selected:
+            return
+        self.events_db = selected
+        self.event_page = 0
+        self.event_total = 0
+        self.go_event_page(0)
+        self.status.set("已切换到已保存的运行行为记录。")
+
     def refresh_stores(self):
         self.scan_root_text.set(str(self.scan_root))
         stores=list_stores(self.scan_root)
