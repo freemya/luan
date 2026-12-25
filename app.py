@@ -4,6 +4,7 @@ from pathlib import Path
 import psutil
 from core_runtime import TaskManager, TaskCancelled
 from scan_store import create_store, insert_rows, set_metadata, list_stores, search_page
+from runtime_store import create_event_store, insert_event, read_event_page, export_events_csv
 
 class Inspector(tk.Tk):
     def __init__(self):
@@ -28,7 +29,11 @@ class Inspector(tk.Tk):
         self.page_size = 150
         self.active_search = ""
         self.store_paths = {}
-        self.events = []
+        self.events_db = ""
+        self.event_page = 0
+        self.event_total = 0
+        self.event_page_size = 150
+        self.event_page_busy = False
         self.render_rows = []
         self.render_pos = 0
         self.render_target = None
@@ -84,6 +89,20 @@ class Inspector(tk.Tk):
         self.refresh_stores()
         ttk.Button(b, text="导出 CSV", command=self.export_events).pack(anchor="e", padx=6, pady=6)
         self.et = self.tree(b, ("time","pid","kind","detail"), ("时间","PID","类型","详情"), (140,70,120,680))
+        enav = ttk.Frame(b, padding=(6, 2)); enav.pack(fill="x")
+        self.event_page_label = tk.StringVar(value="第 0 / 0 页")
+        self.event_first_btn = ttk.Button(enav, text="首页", command=lambda: self.go_event_page(0)); self.event_first_btn.pack(side="left")
+        self.event_prev_btn = ttk.Button(enav, text="上一页", command=lambda: self.go_event_page(self.event_page-1)); self.event_prev_btn.pack(side="left", padx=(4,0))
+        ttk.Label(enav, textvariable=self.event_page_label).pack(side="left", padx=10)
+        self.event_next_btn = ttk.Button(enav, text="下一页", command=lambda: self.go_event_page(self.event_page+1)); self.event_next_btn.pack(side="left")
+        self.event_last_btn = ttk.Button(enav, text="末页", command=self.go_event_last_page); self.event_last_btn.pack(side="left", padx=(4,10))
+        ttk.Label(enav, text="跳转到").pack(side="left")
+        self.event_page_input = tk.StringVar(value="1")
+        self.event_page_entry = ttk.Entry(enav, textvariable=self.event_page_input, width=7)
+        self.event_page_entry.pack(side="left", padx=4)
+        self.event_page_entry.bind("<Return>", lambda _: self.go_event_page_input())
+        ttk.Label(enav, text="页").pack(side="left")
+        self.event_page_go_btn = ttk.Button(enav, text="跳转", command=self.go_event_page_input); self.event_page_go_btn.pack(side="left", padx=4)
         self.after(80, self.drain)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -278,14 +297,18 @@ class Inspector(tk.Tk):
             self.monitor_stop.clear(); self.running=True
             with self.seen_lock: self.seen.clear()
             self.status.set("已启动 PID %s，后台监控中。"%self.proc.pid)
-            self.tasks.submit(self.monitor, self.proc.pid, task_name="进程行为监控")
+            stamp=datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+            self.events_db=str(Path.home() / "Documents" / "LuanRuntimeInspector" / "Runtime" / ("runtime_"+stamp+".sqlite3"))
+            create_event_store(self.events_db)
+            self.event_page=0; self.event_total=0
+            self.tasks.submit(self.monitor, self.proc.pid, self.events_db, task_name="进程行为监控")
         except Exception as ex: messagebox.showerror("启动失败",str(ex))
 
     def stop(self):
         self.monitor_stop.set(); self.running=False
         self.status.set("已停止后台采样，目标程序不会自动关闭。")
 
-    def monitor(self,ctx,root):
+    def monitor(self,ctx,root,db_path):
         while not self.monitor_stop.is_set():
             ctx.checkpoint()
             try:
@@ -296,21 +319,57 @@ class Inspector(tk.Tk):
             for p in ps:
                 if self.monitor_stop.is_set(): break
                 try:
-                    self.record(p.pid,"进程",p.name()+" | "+str(p.exe()))
-                    for f in p.open_files(): self.record(p.pid,"文件句柄",f.path)
+                    self.record(db_path,p.pid,"进程",p.name()+" | "+str(p.exe()))
+                    for f in p.open_files(): self.record(db_path,p.pid,"文件句柄",f.path)
                     for c in p.net_connections(kind="inet"):
                         remote=(c.raddr.ip+":"+str(c.raddr.port)) if c.raddr else "无远端"
-                        self.record(p.pid,"网络连接",c.status+" "+str(c.laddr)+" -> "+remote)
+                        self.record(db_path,p.pid,"网络连接",c.status+" "+str(c.laddr)+" -> "+remote)
                 except (psutil.NoSuchProcess,psutil.AccessDenied,psutil.ZombieProcess): pass
+            self.q.put(("events_changed",None))
             self.monitor_stop.wait(2.0)
         self.running=False
 
-    def record(self,pid,kind,detail):
+    def record(self,db_path,pid,kind,detail):
         key=(pid,kind,detail)
         with self.seen_lock:
             if key in self.seen: return
             self.seen.add(key)
-        self.q.put(("event",(time.strftime("%H:%M:%S"),pid,kind,detail)))
+        insert_event(db_path,(time.strftime("%Y-%m-%d %H:%M:%S"),pid,kind,detail))
+
+    def go_event_page_input(self):
+        try:
+            page=int(self.event_page_input.get().strip())
+        except ValueError:
+            self.status.set("运行行为页码必须是整数。")
+            return
+        if page<1:
+            self.status.set("运行行为页码从第 1 页开始。")
+            return
+        self.go_event_page(page-1)
+
+    def go_event_last_page(self):
+        self.go_event_page(max(0,(self.event_total-1)//self.event_page_size))
+
+    def go_event_page(self,page):
+        if not self.events_db:
+            self.status.set("还没有运行行为记录；请先启动并监控程序。")
+            return
+        if self.event_page_busy:
+            self.status.set("正在读取运行行为页，请稍候。")
+            return
+        max_page=max(0,(self.event_total-1)//self.event_page_size)
+        self.event_page=max(0,min(max_page,int(page)))
+        self.event_page_busy=True
+        try:
+            self.tasks.submit(self.event_page_worker,self.events_db,self.event_page,task_name="读取运行行为页")
+        except Exception as ex:
+            self.event_page_busy=False
+            self.status.set("运行行为读取失败："+str(ex))
+
+    def event_page_worker(self,ctx,db_path,page):
+        ctx.checkpoint()
+        total,rows=read_event_page(db_path,page,self.event_page_size)
+        self.q.put(("event_page_loaded",(page,total,rows)))
 
     def drain(self):
         # Bound UI work per tick so a burst of monitor events cannot freeze Tk.
@@ -382,12 +441,28 @@ class Inspector(tk.Tk):
                 self.page_go_btn.state(["!disabled"] if total else ["disabled"])
                 self.progress.configure(value=100); self.progress_text.set("读取完成")
                 self.status.set("搜索完成：%d 条匹配记录。"%total if term else "已加载当前页；共 %d 条记录。"%total)
-            elif kind=="event":
-                self.events.append(data)
-                if len(self.events)>10000: self.events=self.events[-10000:]
-                self.et.insert("","end",values=data)
-                children=self.et.get_children()
-                if len(children)>5000: self.et.delete(children[0])
+            elif kind=="events_changed":
+                if self.events_db and not self.event_page_busy:
+                    max_page=max(0,(self.event_total-1)//self.event_page_size)
+                    if self.event_page>=max_page:
+                        self.go_event_page(max_page)
+            elif kind=="event_page_loaded":
+                page,total,rows=data
+                self.event_page_busy=False
+                self.event_total=total
+                self.event_page=page
+                self.et.delete(*self.et.get_children())
+                for row in rows:
+                    self.et.insert("","end",values=row)
+                pages=(total+self.event_page_size-1)//self.event_page_size
+                self.event_page_label.set("第 %d / %d 页（%d 条）"%(page+1 if total else 0,pages,total))
+                self.event_page_input.set(str(page+1 if total else 1))
+                self.event_first_btn.state(["!disabled"] if page>0 else ["disabled"])
+                self.event_prev_btn.state(["!disabled"] if page>0 else ["disabled"])
+                has_next=(page+1)*self.event_page_size<total
+                self.event_next_btn.state(["!disabled"] if has_next else ["disabled"])
+                self.event_last_btn.state(["!disabled"] if has_next else ["disabled"])
+                self.event_page_go_btn.state(["!disabled"] if total else ["disabled"])
             elif kind=="status": self.status.set(data)
         if self.render_target is not None:
             self.render_chunk()
@@ -432,7 +507,21 @@ class Inspector(tk.Tk):
         self.tasks.submit(worker,task_name="扫描结果导出")
 
     def export_events(self):
-        self.export_async(self.events,("时间","PID","类型","详情"),"events.csv")
+        if not self.events_db:
+            messagebox.showinfo("提示","没有可导出的运行行为记录。")
+            return
+        p=filedialog.asksaveasfilename(defaultextension=".csv",initialfile="events.csv",filetypes=[("CSV","*.csv")])
+        if not p:
+            return
+        db_path=self.events_db
+        self.status.set("正在后台分批导出运行行为…")
+        def worker(ctx):
+            try:
+                export_events_csv(db_path,p,ctx.checkpoint)
+                self.q.put(("status","运行行为 CSV 导出完成："+p))
+            except Exception as ex:
+                self.q.put(("status","运行行为导出失败："+str(ex)))
+        self.tasks.submit(worker,task_name="运行行为导出")
 
     def close(self):
         self.monitor_stop.set(); self.scan_cancel.set()
