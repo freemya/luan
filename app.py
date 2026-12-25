@@ -441,9 +441,7 @@ class Inspector(tk.Tk):
                 self.status.set("搜索完成：%d 条匹配记录。"%total if term else "已加载当前页；共 %d 条记录。"%total)
             elif kind=="events_changed":
                 if self.events_db and not self.event_page_busy:
-                    max_page=max(0,(self.event_total-1)//self.event_page_size)
-                    if self.event_page>=max_page:
-                        self.go_event_page(max_page)
+                    self.go_event_page(self.event_page)
             elif kind=="event_page_loaded":
                 page,total,rows=data
                 self.event_page_busy=False
