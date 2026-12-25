@@ -133,7 +133,7 @@ class Inspector(tk.Tk):
         if not selected:
             self.status.set("请先选中要复制的行。")
             return
-        text = "\\n".join("\\t".join(str(value) for value in tree.item(item, "values")) for item in selected)
+        text = "\n".join("\t".join(str(value) for value in tree.item(item, "values")) for item in selected)
         self.clipboard_clear()
         self.clipboard_append(text)
         self.status.set("已复制 %d 行到剪贴板。" % len(selected))
