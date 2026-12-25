@@ -1,4 +1,4 @@
-import os, time, queue, threading, subprocess, tkinter as tk, csv, codecs, datetime
+import os, time, queue, threading, subprocess, tkinter as tk, csv, codecs, datetime, json
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 import psutil
@@ -20,7 +20,16 @@ class Inspector(tk.Tk):
         self.scan_busy = False
         self.running = False
         self.strings = []  # legacy in-memory list is no longer used for scan results
+        self.settings_path = Path.home() / "Documents" / "LuanRuntimeInspector" / "settings.json"
         self.scan_root = Path.home() / "Documents" / "LuanRuntimeInspector" / "Scans"
+        try:
+            if self.settings_path.is_file():
+                saved = json.loads(self.settings_path.read_text(encoding="utf-8"))
+                configured = saved.get("scan_root")
+                if configured:
+                    self.scan_root = Path(configured).expanduser()
+        except (OSError, ValueError, TypeError):
+            pass
         self.scan_db = ""
         self.result_page = 0
         self.result_total = 0
@@ -57,6 +66,12 @@ class Inspector(tk.Tk):
         tabs = ttk.Notebook(self); tabs.pack(fill="both", expand=True, padx=10, pady=8)
         a, b = ttk.Frame(tabs), ttk.Frame(tabs)
         tabs.add(a, text="多语言字符串"); tabs.add(b, text="运行行为")
+        folderbar = ttk.Frame(a, padding=(6, 6, 6, 0)); folderbar.pack(fill="x")
+        ttk.Label(folderbar, text="扫描保存目录：").pack(side="left")
+        self.scan_root_text = tk.StringVar(value=str(self.scan_root))
+        ttk.Entry(folderbar, textvariable=self.scan_root_text, state="readonly").pack(side="left", fill="x", expand=True, padx=4)
+        ttk.Button(folderbar, text="选择目录", command=self.choose_scan_root).pack(side="left", padx=4)
+        ttk.Button(folderbar, text="打开目录", command=self.open_scan_root).pack(side="left", padx=4)
         sf = ttk.Frame(a, padding=6); sf.pack(fill="x")
         self.query = tk.StringVar()
         ttk.Label(sf, text="搜索文字").pack(side="left")
@@ -240,7 +255,42 @@ class Inspector(tk.Tk):
             set_metadata(db_path,"count",found)
             self.q.put(("scan_error",(str(ex),db_path)))
 
+    def choose_scan_root(self):
+        selected = filedialog.askdirectory(
+            title="选择字符串扫描结果的保存目录",
+            initialdir=str(self.scan_root if self.scan_root.exists() else self.scan_root.parent),
+            mustexist=False,
+        )
+        if not selected:
+            return
+        try:
+            new_root = Path(selected).expanduser()
+            new_root.mkdir(parents=True, exist_ok=True)
+            self.scan_root = new_root
+            self.scan_root_text.set(str(new_root))
+            self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+            self.settings_path.write_text(
+                json.dumps({"scan_root": str(new_root)}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            self.scan_db = ""
+            self.result_total = 0
+            self.result_page = 0
+            self.st.delete(*self.st.get_children())
+            self.refresh_stores()
+            self.status.set("扫描保存目录已更改；之后的新扫描将保存到此目录。")
+        except Exception as ex:
+            messagebox.showerror("设置保存目录失败", str(ex))
+
+    def open_scan_root(self):
+        try:
+            self.scan_root.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(self.scan_root))
+        except Exception as ex:
+            messagebox.showerror("无法打开目录", str(ex))
+
     def refresh_stores(self):
+        self.scan_root_text.set(str(self.scan_root))
         stores=list_stores(self.scan_root)
         labels=[p.parent.name for p in stores]
         self.store_paths={label:str(path) for label,path in zip(labels,stores)}
