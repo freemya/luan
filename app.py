@@ -268,7 +268,17 @@ class Inspector(tk.Tk):
                 if self.search_busy:
                     self.search_busy=False; self.status.set("搜索未完成：任务已取消。")
             elif kind=="task_failed":
-                self.status.set("后台任务失败："+data.get("error","未知错误"))
+                error=data.get("error","未知错误")
+                if data.get("name")=="多语言字符串扫描":
+                    self.scan_busy=False; self.scan_handle=None; self.scan_btn.state(["!disabled"])
+                    self.progress_text.set("扫描失败")
+                    self.status.set("扫描未完成："+error)
+                elif data.get("name")=="字符串搜索":
+                    self.search_busy=False
+                    self.progress_text.set("搜索失败")
+                    self.status.set("搜索未完成："+error)
+                else:
+                    self.status.set("后台任务失败："+error)
             elif kind=="string_batch":
                 self.strings.extend(data)
             elif kind=="scan_done":
