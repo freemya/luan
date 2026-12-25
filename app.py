@@ -1,8 +1,9 @@
-import os, time, queue, threading, subprocess, tkinter as tk, csv, codecs
+import os, time, queue, threading, subprocess, tkinter as tk, csv, codecs, datetime
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 import psutil
 from core_runtime import TaskManager, TaskCancelled
+from scan_store import create_store, insert_rows, set_metadata, list_stores, search_page
 
 class Inspector(tk.Tk):
     def __init__(self):
@@ -19,7 +20,14 @@ class Inspector(tk.Tk):
         self.running = False
         self.seen = set()
         self.seen_lock = threading.Lock()
-        self.strings = []
+        self.strings = []  # legacy in-memory list is no longer used for scan results
+        self.scan_root = Path.home() / "Documents" / "LuanRuntimeInspector" / "Scans"
+        self.scan_db = ""
+        self.result_page = 0
+        self.result_total = 0
+        self.page_size = 150
+        self.active_search = ""
+        self.store_paths = {}
         self.events = []
         self.render_rows = []
         self.render_pos = 0
@@ -52,8 +60,19 @@ class Inspector(tk.Tk):
         e = ttk.Entry(sf, textvariable=self.query); e.pack(side="left", fill="x", expand=True, padx=6)
         e.bind("<Return>", lambda _: self.search_strings())
         ttk.Button(sf, text="确认搜索", command=self.search_strings).pack(side="left", padx=(0,6))
+        self.store_choice = tk.StringVar()
+        self.store_combo = ttk.Combobox(sf, textvariable=self.store_choice, state="readonly", width=25)
+        self.store_combo.pack(side="left", padx=4)
+        self.store_combo.bind("<<ComboboxSelected>>", lambda _: self.select_store())
+        ttk.Button(sf, text="刷新目录", command=self.refresh_stores).pack(side="left", padx=4)
         ttk.Button(sf, text="导出 CSV", command=self.export_strings).pack(side="right")
         self.st = self.tree(a, ("file","offset","encoding","text"), ("文件","字节偏移","编码","文字"), (260,100,110,550))
+        nav = ttk.Frame(a, padding=(6, 2)); nav.pack(fill="x")
+        self.page_label = tk.StringVar(value="第 0 / 0 页")
+        self.prev_btn = ttk.Button(nav, text="上一页", command=lambda: self.change_page(-1)); self.prev_btn.pack(side="left")
+        ttk.Label(nav, textvariable=self.page_label).pack(side="left", padx=10)
+        self.next_btn = ttk.Button(nav, text="下一页", command=lambda: self.change_page(1)); self.next_btn.pack(side="left")
+        self.refresh_stores()
         ttk.Button(b, text="导出 CSV", command=self.export_events).pack(anchor="e", padx=6, pady=6)
         self.et = self.tree(b, ("time","pid","kind","detail"), ("时间","PID","类型","详情"), (140,70,120,680))
         self.after(80, self.drain)
@@ -80,13 +99,14 @@ class Inspector(tk.Tk):
         if self.scan_busy:
             self.status.set("扫描任务正在后台运行；可点击“取消扫描”。"); return
         self.scan_busy=True; self.scan_cancel.clear(); self.scan_btn.state(["disabled"])
-        self.strings=[]; self.progress.configure(value=0, maximum=100)
-        self.progress_text.set("准备扫描… 0%")
-        self.status.set("正在后台扫描文件；界面仍可操作。")
+        self.progress.configure(value=0, maximum=100)
+        self.progress_text.set("任务已排队，等待后台线程启动…")
+        self.status.set("扫描任务已提交；实际开始读取文件后才更新进度。")
         try:
             self.scan_handle=self.tasks.submit(self.scan_worker, p, task_name="多语言字符串扫描")
         except Exception as ex:
             self.scan_busy=False; self.scan_btn.state(["!disabled"])
+            self.progress_text.set("未启动")
             self.status.set("无法启动扫描："+str(ex))
 
     def cancel_scan(self):
@@ -97,10 +117,15 @@ class Inspector(tk.Tk):
             self.status.set("当前没有正在运行的扫描。")
 
     def scan_worker(self,ctx,p):
-        # Stream each encoding in bounded chunks; avoid decoding the whole file.
         batch=[]; seen=set(); found=0; chunk_size=1024*1024
         file_size=os.path.getsize(p)
         encodings=("utf-8","utf-16le","gbk")
+        stamp=datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        folder=self.scan_root / (Path(p).stem + "_" + stamp)
+        db_path=create_store(folder / "strings.sqlite3")
+        set_metadata(db_path,"source_file",p)
+        set_metadata(db_path,"created_at",stamp)
+        set_metadata(db_path,"status","running")
         try:
             for enc_index,enc in enumerate(encodings):
                 decoder=codecs.getincrementaldecoder(enc)(errors="ignore")
@@ -122,9 +147,9 @@ class Inspector(tk.Tk):
                                 run_start=None; run=[]
                             try: byte_pos += len(ch.encode(enc))
                             except UnicodeEncodeError: byte_pos += 1 if enc!="utf-16le" else 2
-                        if len(batch)>=250:
-                            self.q.put(("string_batch",batch)); batch=[]
-                        ctx.progress(enc_index*file_size+f.tell(), max(1,file_size*3), "扫描 "+enc)
+                        if len(batch)>=500:
+                            insert_rows(db_path,batch); batch=[]
+                        ctx.progress(enc_index*file_size+f.tell(), max(1,file_size*3), "正在扫描 "+enc)
                     tail=decoder.decode(b"",final=True)
                     for ch in tail:
                         if ch.isprintable() and ch not in "\r\n\t":
@@ -141,62 +166,72 @@ class Inspector(tk.Tk):
                         row=(p,run_start,enc,"".join(run)); key=(row[1],row[2],row[3])
                         if key not in seen: seen.add(key); batch.append(row); found+=1
                     if batch:
-                        self.q.put(("string_batch",batch)); batch=[]
+                        insert_rows(db_path,batch); batch=[]
                 ctx.progress((enc_index+1)*file_size, max(1,file_size*3), "完成 "+enc)
-            self.q.put(("scan_done",("完成",found)))
+            set_metadata(db_path,"status","completed")
+            set_metadata(db_path,"count",found)
+            self.q.put(("scan_done",("完成",found,db_path)))
         except TaskCancelled:
-            if batch: self.q.put(("string_batch",batch))
-            self.q.put(("scan_done",("未完成（已取消）",found)))
+            if batch: insert_rows(db_path,batch)
+            set_metadata(db_path,"status","cancelled")
+            set_metadata(db_path,"count",found)
+            self.q.put(("scan_done",("未完成（已取消）",found,db_path)))
         except Exception as ex:
-            self.q.put(("scan_error",str(ex)))
+            if batch: insert_rows(db_path,batch)
+            set_metadata(db_path,"status","failed")
+            set_metadata(db_path,"count",found)
+            self.q.put(("scan_error",(str(ex),db_path)))
+
+    def refresh_stores(self):
+        stores=list_stores(self.scan_root)
+        labels=[p.parent.name for p in stores]
+        self.store_paths={label:str(path) for label,path in zip(labels,stores)}
+        self.store_combo["values"]=labels
+        if self.scan_db and self.scan_db in self.store_paths.values():
+            self.store_choice.set(next((k for k,v in self.store_paths.items() if v==self.scan_db),""))
+        elif labels:
+            self.store_choice.set(labels[0]); self.scan_db=self.store_paths[labels[0]]
+
+    def select_store(self):
+        self.scan_db=self.store_paths.get(self.store_choice.get(),"")
+        self.result_page=0
+        self.load_result_page()
+
+    def change_page(self,delta):
+        max_page=max(0,(self.result_total-1)//self.page_size)
+        target=max(0,min(max_page,self.result_page+delta))
+        if target!=self.result_page:
+            self.result_page=target
+            self.load_result_page()
+
+    def load_result_page(self):
+        if not self.scan_db or self.search_busy: return
+        self.search_busy=True
+        self.status.set("正在后台读取当前页…")
+        try:
+            self.tasks.submit(self.page_worker,self.scan_db,self.result_page,self.active_search,
+                              task_name="读取扫描结果页")
+        except Exception as ex:
+            self.search_busy=False; self.status.set("读取失败："+str(ex))
+
+    def page_worker(self,ctx,db_path,page,term):
+        ctx.checkpoint()
+        total,rows=search_page(db_path,term,page,self.page_size)
+        self.q.put(("page_loaded",(page,total,rows,term)))
 
     def search_strings(self):
-        # Entry edits are inert: only this explicit action commits and runs a search.
-        if self.search_busy:
-            self.status.set("搜索正在后台执行，请稍候。")
+        if not self.scan_db:
+            self.refresh_stores()
+        if not self.scan_db:
+            self.status.set("还没有已保存的扫描结果；请先扫描一个 EXE/DLL 文件。")
             return
-        self.search_text = self.query.get().strip()
-        self.render_generation += 1
-        generation = self.render_generation
-        term = self.search_text.casefold()
-        snapshot = list(self.strings)
-        self.search_busy = True
-        self.render_target = None
-        self.render_rows = []
-        self.render_pos = 0
-        self.st.delete(*self.st.get_children())
-        self.status.set("正在后台搜索……")
-        self.progress.configure(value=0, maximum=100)
-        self.progress_text.set("搜索中…")
-        self.tasks.submit(self.search_worker, snapshot, term, generation,
-                          task_name="字符串搜索")
-
-    def search_worker(self, ctx, rows, term, generation):
-        batch = []
-        matched = 0
-        for i, row in enumerate(rows):
-            if i % 500 == 0:
-                ctx.checkpoint()
-                ctx.progress(i, max(1, len(rows)), "搜索字符串")
-            if not term or term in row[3].casefold():
-                batch.append(row)
-                matched += 1
-                if len(batch) >= 250:
-                    self.q.put(("search_batch", (generation, batch)))
-                    batch = []
-        if batch:
-            self.q.put(("search_batch", (generation, batch)))
-        ctx.progress(len(rows), max(1, len(rows)), "搜索完成")
-        self.q.put(("search_done", (generation, matched)))
-
-    def render_strings(self):
-        # Refresh after a scan using the last explicitly confirmed search term.
-        self.query.set(self.search_text)
-        self.search_strings()
+        self.active_search=self.query.get().strip()
+        self.result_page=0
+        self.load_result_page()
 
     def render_chunk(self):
         if self.render_target is None: return
-        end=min(self.render_pos+150,len(self.render_rows))
+        end=min(self.render_pos+40,len(self.render_rows))
         for r in self.render_rows[self.render_pos:end]:
             self.render_target.insert("","end",values=r)
         self.render_pos=end
@@ -255,7 +290,11 @@ class Inspector(tk.Tk):
             try: kind,data=self.q.get_nowait()
             except queue.Empty: break
             processed+=1
-            if kind=="task_progress":
+            if kind=="task_started":
+                if data.get("name")=="多语言字符串扫描":
+                    self.progress.configure(value=0); self.progress_text.set("扫描已开始…")
+                    self.status.set("后台正在读取目标文件。")
+            elif kind=="task_progress":
                 total=data.get("total") or 0; current=data.get("current") or 0
                 pct=min(100,int(current*100/total)) if total else 0
                 self.progress.configure(value=pct)
@@ -279,36 +318,35 @@ class Inspector(tk.Tk):
                     self.status.set("搜索未完成："+error)
                 else:
                     self.status.set("后台任务失败："+error)
-            elif kind=="string_batch":
-                self.strings.extend(data)
             elif kind=="scan_done":
                 self.scan_busy=False; self.scan_handle=None; self.scan_btn.state(["!disabled"])
+                self.scan_db=data[2]; self.refresh_stores()
+                self.result_page=0; self.active_search=""; self.query.set("")
                 self.progress.configure(value=100 if data[0]=="完成" else self.progress["value"])
                 self.progress_text.set("扫描完成" if data[0]=="完成" else "扫描未完成")
+                self.load_result_page()
                 if data[0]=="完成" and data[1]>0:
-                    self.render_strings()
-                    self.status.set("扫描完成：发现 %d 条候选字符串。"%data[1])
+                    self.status.set("扫描完成：%d 条字符串已保存到本机结果目录。"%data[1])
                 elif data[0]=="完成":
-                    self.status.set("扫描完成，但没有发现可显示的字符串（文件可能经过压缩、加密或不含明文）。")
+                    self.status.set("扫描完成，但没有发现可显示的字符串。")
                 else:
-                    self.status.set("扫描未完成：已取消，已收集 %d 条候选字符串。"%data[1])
+                    self.status.set("扫描未完成：已保存当前已收集的 %d 条字符串。"%data[1])
             elif kind=="scan_error":
                 self.scan_busy=False; self.scan_handle=None; self.scan_btn.state(["!disabled"])
-                self.progress_text.set("扫描失败")
-                self.status.set("扫描未完成：扫描失败："+data)
-            elif kind=="search_batch":
-                generation, batch = data
-                if generation == self.render_generation:
-                    self.render_rows.extend(batch)
-            elif kind=="search_done":
-                generation, matched = data
-                if generation == self.render_generation:
-                    self.search_busy=False
-                    self.render_target=self.st
-                    self.render_pos=0
-                    self.progress.configure(value=100)
-                    self.progress_text.set("搜索完成")
-                    self.status.set("搜索完成：%d 条匹配结果。"%matched if matched else "搜索完成，但没有匹配结果。")
+                self.progress_text.set("扫描失败"); self.status.set("扫描未完成："+data[0])
+                if len(data)>1: self.scan_db=data[1]; self.refresh_stores()
+            elif kind=="page_loaded":
+                page,total,rows,term=data
+                self.search_busy=False; self.result_total=total
+                self.render_rows=rows; self.render_pos=0
+                self.st.delete(*self.st.get_children())
+                self.render_target=self.st
+                pages=(total+self.page_size-1)//self.page_size
+                self.page_label.set("第 %d / %d 页（%d 条）"%(page+1 if total else 0,pages,total))
+                self.prev_btn.state(["!disabled"] if page>0 else ["disabled"])
+                self.next_btn.state(["!disabled"] if (page+1)*self.page_size<total else ["disabled"])
+                self.progress.configure(value=100); self.progress_text.set("读取完成")
+                self.status.set("搜索完成：%d 条匹配记录。"%total if term else "已加载当前页；共 %d 条记录。"%total)
             elif kind=="event":
                 self.events.append(data)
                 if len(self.events)>10000: self.events=self.events[-10000:]
@@ -337,7 +375,26 @@ class Inspector(tk.Tk):
         self.tasks.submit(worker, task_name="CSV 导出")
 
     def export_strings(self):
-        self.export_async(self.strings,("文件","字节偏移","编码","文字"),"strings.csv")
+        if not self.scan_db:
+            messagebox.showinfo("提示","没有可导出的扫描结果。"); return
+        p=filedialog.asksaveasfilename(defaultextension=".csv",initialfile="strings.csv",filetypes=[("CSV","*.csv")])
+        if not p: return
+        db_path=self.scan_db
+        self.status.set("正在后台从结果数据库导出 CSV…")
+        def worker(ctx):
+            import sqlite3
+            try:
+                with sqlite3.connect(db_path) as db, open(p,"w",newline="",encoding="utf-8-sig") as f:
+                    w=csv.writer(f); w.writerow(("文件","字节偏移","编码","文字"))
+                    cur=db.execute("SELECT file,offset,encoding,text FROM strings ORDER BY id")
+                    while True:
+                        ctx.checkpoint()
+                        rows=cur.fetchmany(500)
+                        if not rows: break
+                        w.writerows(rows)
+                self.q.put(("status","CSV 导出完成："+p))
+            except Exception as ex: self.q.put(("status","导出失败："+str(ex)))
+        self.tasks.submit(worker,task_name="扫描结果导出")
 
     def export_events(self):
         self.export_async(self.events,("时间","PID","类型","详情"),"events.csv")
