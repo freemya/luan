@@ -22,12 +22,16 @@ class Inspector(tk.Tk):
         self.strings = []  # legacy in-memory list is no longer used for scan results
         self.settings_path = Path.home() / "Documents" / "LuanRuntimeInspector" / "settings.json"
         self.scan_root = Path.home() / "Documents" / "LuanRuntimeInspector" / "Scans"
+        self.runtime_root = Path.home() / "Documents" / "LuanRuntimeInspector" / "Runtime"
         try:
             if self.settings_path.is_file():
                 saved = json.loads(self.settings_path.read_text(encoding="utf-8"))
                 configured = saved.get("scan_root")
                 if configured:
                     self.scan_root = Path(configured).expanduser()
+                runtime_configured = saved.get("runtime_root")
+                if runtime_configured:
+                    self.runtime_root = Path(runtime_configured).expanduser()
         except (OSError, ValueError, TypeError):
             pass
         self.scan_db = ""
