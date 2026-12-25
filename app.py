@@ -69,7 +69,7 @@ class Inspector(tk.Tk):
         self.store_combo.bind("<<ComboboxSelected>>", lambda _: self.select_store())
         ttk.Button(sf, text="刷新目录", command=self.refresh_stores).pack(side="left", padx=4)
         ttk.Button(sf, text="导出 CSV", command=self.export_strings).pack(side="right")
-        self.st = self.tree(a, ("file","offset","encoding","text"), ("文件","字节偏移","编码","文字"), (260,100,110,550))
+        self.st = self.tree(a, ("file","offset","encoding","text"), ("文件","字节偏移","编码","文字"), (420,130,120,1200))
         nav = ttk.Frame(a, padding=(6, 2)); nav.pack(fill="x")
         self.page_label = tk.StringVar(value="第 0 / 0 页")
         self.first_btn = ttk.Button(nav, text="首页", command=lambda: self.go_to_page(0)); self.first_btn.pack(side="left")
@@ -86,7 +86,7 @@ class Inspector(tk.Tk):
         self.page_go_btn = ttk.Button(nav, text="跳转", command=self.go_to_page_input); self.page_go_btn.pack(side="left", padx=4)
         self.refresh_stores()
         ttk.Button(b, text="导出 CSV", command=self.export_events).pack(anchor="e", padx=6, pady=6)
-        self.et = self.tree(b, ("time","pid","kind","detail"), ("时间","PID","类型","详情"), (140,70,120,680))
+        self.et = self.tree(b, ("time","pid","kind","detail"), ("时间","PID","类型","详情"), (190,90,160,1200))
         enav = ttk.Frame(b, padding=(6, 2)); enav.pack(fill="x")
         self.event_page_label = tk.StringVar(value="第 0 / 0 页")
         self.event_first_btn = ttk.Button(enav, text="首页", command=lambda: self.go_event_page(0)); self.event_first_btn.pack(side="left")
@@ -106,13 +106,48 @@ class Inspector(tk.Tk):
 
     def tree(self, parent, cols, heads, widths):
         f=ttk.Frame(parent); f.pack(fill="both",expand=True)
-        t=ttk.Treeview(f,columns=cols,show="headings")
+        t=ttk.Treeview(f,columns=cols,show="headings",selectmode="extended")
         for c,h,w in zip(cols,heads,widths): t.heading(c,text=h); t.column(c,width=w,anchor="w")
         sy=ttk.Scrollbar(f,orient="vertical",command=t.yview); sx=ttk.Scrollbar(f,orient="horizontal",command=t.xview)
         t.configure(yscrollcommand=sy.set,xscrollcommand=sx.set)
         t.grid(row=0,column=0,sticky="nsew"); sy.grid(row=0,column=1,sticky="ns"); sx.grid(row=1,column=0,sticky="ew")
         f.rowconfigure(0,weight=1); f.columnconfigure(0,weight=1)
+        t.bind("<Button-3>", lambda event, widget=t: self.show_tree_context_menu(event, widget))
+        t.bind("<Control-c>", lambda event, widget=t: self.copy_tree_selection(widget))
+        t.bind("<Control-C>", lambda event, widget=t: self.copy_tree_selection(widget))
         return t
+
+    def show_tree_context_menu(self, event, tree):
+        row = tree.identify_row(event.y)
+        column = tree.identify_column(event.x)
+        if row and row not in tree.selection():
+            tree.selection_set(row)
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_command(label="复制选中行", command=lambda: self.copy_tree_selection(tree))
+        if row and column:
+            menu.add_command(label="复制当前单元格", command=lambda: self.copy_tree_cell(tree, row, column))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def copy_tree_selection(self, tree):
+        selected = tree.selection()
+        if not selected:
+            self.status.set("请先选中要复制的行。")
+            return
+        text = "\\n".join("\\t".join(str(value) for value in tree.item(item, "values")) for item in selected)
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.status.set("已复制 %d 行到剪贴板。" % len(selected))
+
+    def copy_tree_cell(self, tree, row, column):
+        try:
+            index = int(column[1:]) - 1
+            values = tree.item(row, "values")
+            value = values[index] if 0 <= index < len(values) else ""
+            self.clipboard_clear()
+            self.clipboard_append(str(value))
+            self.status.set("已复制当前单元格。")
+        except (ValueError, IndexError):
+            self.status.set("无法复制当前单元格。")
 
     def choose(self):
         p=filedialog.askopenfilename(filetypes=[("Programs","*.exe *.dll"),("All files","*.*")])
