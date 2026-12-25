@@ -69,9 +69,18 @@ class Inspector(tk.Tk):
         self.st = self.tree(a, ("file","offset","encoding","text"), ("文件","字节偏移","编码","文字"), (260,100,110,550))
         nav = ttk.Frame(a, padding=(6, 2)); nav.pack(fill="x")
         self.page_label = tk.StringVar(value="第 0 / 0 页")
-        self.prev_btn = ttk.Button(nav, text="上一页", command=lambda: self.change_page(-1)); self.prev_btn.pack(side="left")
+        self.first_btn = ttk.Button(nav, text="首页", command=lambda: self.go_to_page(0)); self.first_btn.pack(side="left")
+        self.prev_btn = ttk.Button(nav, text="上一页", command=lambda: self.change_page(-1)); self.prev_btn.pack(side="left", padx=(4,0))
         ttk.Label(nav, textvariable=self.page_label).pack(side="left", padx=10)
         self.next_btn = ttk.Button(nav, text="下一页", command=lambda: self.change_page(1)); self.next_btn.pack(side="left")
+        self.last_btn = ttk.Button(nav, text="末页", command=self.go_last_page); self.last_btn.pack(side="left", padx=(4,10))
+        ttk.Label(nav, text="跳转到").pack(side="left")
+        self.page_input = tk.StringVar(value="1")
+        self.page_entry = ttk.Entry(nav, textvariable=self.page_input, width=7)
+        self.page_entry.pack(side="left", padx=4)
+        self.page_entry.bind("<Return>", lambda _: self.go_to_page_input())
+        ttk.Label(nav, text="页").pack(side="left")
+        self.page_go_btn = ttk.Button(nav, text="跳转", command=self.go_to_page_input); self.page_go_btn.pack(side="left", padx=4)
         self.refresh_stores()
         ttk.Button(b, text="导出 CSV", command=self.export_events).pack(anchor="e", padx=6, pady=6)
         self.et = self.tree(b, ("time","pid","kind","detail"), ("时间","PID","类型","详情"), (140,70,120,680))
@@ -195,8 +204,31 @@ class Inspector(tk.Tk):
         self.load_result_page()
 
     def change_page(self,delta):
+        self.go_to_page(self.result_page + delta)
+
+    def go_last_page(self):
         max_page=max(0,(self.result_total-1)//self.page_size)
-        target=max(0,min(max_page,self.result_page+delta))
+        self.go_to_page(max_page)
+
+    def go_to_page_input(self):
+        raw=self.page_input.get().strip()
+        try:
+            page_number=int(raw)
+        except ValueError:
+            self.status.set("页码必须是整数。")
+            self.page_entry.focus_set()
+            return
+        if page_number < 1:
+            self.status.set("页码从第 1 页开始。")
+            return
+        self.go_to_page(page_number-1)
+
+    def go_to_page(self,page_index):
+        if self.search_busy:
+            self.status.set("正在读取上一页，请稍候。")
+            return
+        max_page=max(0,(self.result_total-1)//self.page_size)
+        target=max(0,min(max_page,int(page_index)))
         if target!=self.result_page:
             self.result_page=target
             self.load_result_page()
@@ -339,9 +371,15 @@ class Inspector(tk.Tk):
                 self.st.delete(*self.st.get_children())
                 self.render_target=self.st
                 pages=(total+self.page_size-1)//self.page_size
+                self.result_page=page
                 self.page_label.set("第 %d / %d 页（%d 条）"%(page+1 if total else 0,pages,total))
+                self.page_input.set(str(page+1 if total else 1))
+                self.first_btn.state(["!disabled"] if page>0 else ["disabled"])
                 self.prev_btn.state(["!disabled"] if page>0 else ["disabled"])
-                self.next_btn.state(["!disabled"] if (page+1)*self.page_size<total else ["disabled"])
+                has_next=(page+1)*self.page_size<total
+                self.next_btn.state(["!disabled"] if has_next else ["disabled"])
+                self.last_btn.state(["!disabled"] if has_next else ["disabled"])
+                self.page_go_btn.state(["!disabled"] if total else ["disabled"])
                 self.progress.configure(value=100); self.progress_text.set("读取完成")
                 self.status.set("搜索完成：%d 条匹配记录。"%total if term else "已加载当前页；共 %d 条记录。"%total)
             elif kind=="event":
