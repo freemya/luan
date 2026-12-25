@@ -19,8 +19,6 @@ class Inspector(tk.Tk):
         self.scan_handle = None
         self.scan_busy = False
         self.running = False
-        self.seen = set()
-        self.seen_lock = threading.Lock()
         self.strings = []  # legacy in-memory list is no longer used for scan results
         self.scan_root = Path.home() / "Documents" / "LuanRuntimeInspector" / "Scans"
         self.scan_db = ""
@@ -295,7 +293,6 @@ class Inspector(tk.Tk):
         try:
             self.proc=subprocess.Popen([p],cwd=os.path.dirname(p) or None)
             self.monitor_stop.clear(); self.running=True
-            with self.seen_lock: self.seen.clear()
             self.status.set("已启动 PID %s，后台监控中。"%self.proc.pid)
             stamp=datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
             self.events_db=str(Path.home() / "Documents" / "LuanRuntimeInspector" / "Runtime" / ("runtime_"+stamp+".sqlite3"))
@@ -330,10 +327,6 @@ class Inspector(tk.Tk):
         self.running=False
 
     def record(self,db_path,pid,kind,detail):
-        key=(pid,kind,detail)
-        with self.seen_lock:
-            if key in self.seen: return
-            self.seen.add(key)
         insert_event(db_path,(time.strftime("%Y-%m-%d %H:%M:%S"),pid,kind,detail))
 
     def go_event_page_input(self):
