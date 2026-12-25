@@ -41,6 +41,7 @@ class Inspector(tk.Tk):
         self.active_search = ""
         self.store_paths = {}
         self.events_db = ""
+        self.runtime_store_paths = {}
         self.event_page = 0
         self.event_total = 0
         self.event_page_size = 150
@@ -104,7 +105,18 @@ class Inspector(tk.Tk):
         ttk.Label(nav, text="页").pack(side="left")
         self.page_go_btn = ttk.Button(nav, text="跳转", command=self.go_to_page_input); self.page_go_btn.pack(side="left", padx=4)
         self.refresh_stores()
-        ttk.Button(b, text="导出 CSV", command=self.export_events).pack(anchor="e", padx=6, pady=6)
+        runtimebar = ttk.Frame(b, padding=(6, 6, 6, 0)); runtimebar.pack(fill="x")
+        ttk.Label(runtimebar, text="行为记录保存目录：").pack(side="left")
+        self.runtime_root_text = tk.StringVar(value=str(self.runtime_root))
+        ttk.Entry(runtimebar, textvariable=self.runtime_root_text, state="readonly").pack(side="left", fill="x", expand=True, padx=4)
+        ttk.Button(runtimebar, text="选择目录", command=self.choose_runtime_root).pack(side="left", padx=4)
+        ttk.Button(runtimebar, text="打开目录", command=self.open_runtime_root).pack(side="left", padx=4)
+        ttk.Button(runtimebar, text="刷新记录", command=self.refresh_runtime_stores).pack(side="left", padx=4)
+        self.runtime_choice = tk.StringVar()
+        self.runtime_combo = ttk.Combobox(runtimebar, textvariable=self.runtime_choice, state="readonly", width=24)
+        self.runtime_combo.pack(side="left", padx=4)
+        self.runtime_combo.bind("<<ComboboxSelected>>", lambda _: self.select_runtime_store())
+        ttk.Button(runtimebar, text="导出 CSV", command=self.export_events).pack(side="left", padx=4)
         self.et = self.tree(b, ("time","pid","kind","detail"), ("时间","PID","类型","详情"), (190,90,160,1200))
         enav = ttk.Frame(b, padding=(6, 2)); enav.pack(fill="x")
         self.event_page_label = tk.StringVar(value="第 0 / 0 页")
@@ -384,8 +396,10 @@ class Inspector(tk.Tk):
             self.monitor_stop.clear(); self.running=True
             self.status.set("已启动 PID %s，后台监控中。"%self.proc.pid)
             stamp=datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-            self.events_db=str(Path.home() / "Documents" / "LuanRuntimeInspector" / "Runtime" / ("runtime_"+stamp+".sqlite3"))
+            self.runtime_root.mkdir(parents=True, exist_ok=True)
+            self.events_db=str(self.runtime_root / ("runtime_"+stamp+".sqlite3"))
             create_event_store(self.events_db)
+            self.refresh_runtime_stores()
             self.event_page=0; self.event_total=0
             self.tasks.submit(self.monitor, self.proc.pid, self.events_db, task_name="进程行为监控")
         except Exception as ex: messagebox.showerror("启动失败",str(ex))
