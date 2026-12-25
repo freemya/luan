@@ -387,6 +387,8 @@ class Inspector(tk.Tk):
                     self.progress_text.set("已取消")
                 if self.search_busy:
                     self.search_busy=False; self.status.set("搜索未完成：任务已取消。")
+                if self.event_page_busy:
+                    self.event_page_busy=False; self.status.set("运行行为分页读取已取消。")
             elif kind=="task_failed":
                 error=data.get("error","未知错误")
                 if data.get("name")=="多语言字符串扫描":
@@ -397,6 +399,9 @@ class Inspector(tk.Tk):
                     self.search_busy=False
                     self.progress_text.set("搜索失败")
                     self.status.set("搜索未完成："+error)
+                elif data.get("name")=="读取运行行为页":
+                    self.event_page_busy=False
+                    self.status.set("运行行为分页读取失败："+error)
                 else:
                     self.status.set("后台任务失败："+error)
             elif kind=="scan_done":
