@@ -13,6 +13,7 @@ EVENT_KINDS = {
     23: "系统事件·文件删除归档", 26: "系统事件·文件删除",
 }
 _seen_records = set()
+_unavailable_reported = False
 
 def _event_data(node):
     return {item.attrib.get("Name", ""): item.text or ""
@@ -57,10 +58,14 @@ def parse_sysmon_xml(xml_text, tracked_pids):
     return rows
 
 def poll_sysmon_events(tracked_pids):
+    global _unavailable_reported
     if not tracked_pids: return []
     result = subprocess.run(["wevtutil","qe",LOG_NAME,"/f:xml","/rd:true","/c:300"],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
         timeout=8, check=False)
     if result.returncode:
+        if _unavailable_reported: return []
+        _unavailable_reported = True
         raise RuntimeError((result.stderr or result.stdout or "Sysmon 日志不可用").strip()[:300])
+    _unavailable_reported = False
     return parse_sysmon_xml(result.stdout, tracked_pids)
