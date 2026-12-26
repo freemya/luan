@@ -18,12 +18,24 @@ def insert_event(path,row):
     with sqlite3.connect(path,timeout=30) as db:
         db.execute("INSERT OR IGNORE INTO events(time,pid,kind,detail) VALUES(?,?,?,?)",row)
 
-def read_event_page(path,page=0,page_size=150):
+def read_event_page(path,page=0,page_size=150,pid_filter="",kind_filter="",detail_filter=""):
     page=max(0,int(page)); page_size=max(1,min(500,int(page_size)))
+    clauses=[]; params=[]
+    if pid_filter:
+        try:
+            clauses.append("pid=?"); params.append(int(pid_filter,0))
+        except ValueError:
+            return 0,[]
+    if kind_filter:
+        clauses.append("kind LIKE ?"); params.append("%"+kind_filter+"%")
+    if detail_filter:
+        clauses.append("detail LIKE ?"); params.append("%"+detail_filter+"%")
+    where=(" WHERE "+" AND ".join(clauses)) if clauses else ""
     with sqlite3.connect(path,timeout=30) as db:
-        total=db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
-        rows=db.execute("SELECT time,pid,kind,detail FROM events ORDER BY id LIMIT ? OFFSET ?",
-                        (page_size,page*page_size)).fetchall()
+        total=db.execute("SELECT COUNT(*) FROM events"+where,params).fetchone()[0]
+        rows=db.execute("SELECT time,pid,kind,detail FROM events"+where+
+                        " ORDER BY id LIMIT ? OFFSET ?",
+                        params+[page_size,page*page_size]).fetchall()
     return total,rows
 
 def export_events_csv(path,output,checkpoint):
