@@ -5,6 +5,7 @@ import psutil
 from core_runtime import TaskManager, TaskCancelled
 from scan_store import create_store, insert_rows, set_metadata, list_stores, search_page
 from runtime_store import create_event_store, insert_event, read_event_page, export_events_csv
+from windows_events import poll_sysmon_events
 
 class Inspector(tk.Tk):
     def __init__(self):
@@ -117,6 +118,20 @@ class Inspector(tk.Tk):
         self.runtime_combo.pack(side="left", padx=4)
         self.runtime_combo.bind("<<ComboboxSelected>>", lambda _: self.select_runtime_store())
         ttk.Button(runtimebar, text="导出 CSV", command=self.export_events).pack(side="left", padx=4)
+        filterbar = ttk.Frame(b, padding=(6, 4, 6, 2)); filterbar.pack(fill="x")
+        ttk.Label(filterbar, text="PID").pack(side="left")
+        self.event_pid_filter = tk.StringVar()
+        ttk.Entry(filterbar, textvariable=self.event_pid_filter, width=10).pack(side="left", padx=(4,10))
+        ttk.Label(filterbar, text="操作类型").pack(side="left")
+        self.event_kind_filter = tk.StringVar()
+        ttk.Entry(filterbar, textvariable=self.event_kind_filter, width=18).pack(side="left", padx=4)
+        ttk.Label(filterbar, text="路径/详情包含").pack(side="left")
+        self.event_detail_filter = tk.StringVar()
+        detail_entry = ttk.Entry(filterbar, textvariable=self.event_detail_filter)
+        detail_entry.pack(side="left", fill="x", expand=True, padx=4)
+        detail_entry.bind("<Return>", lambda _: self.apply_event_filter())
+        ttk.Button(filterbar, text="筛选", command=self.apply_event_filter).pack(side="left", padx=4)
+        ttk.Button(filterbar, text="清除", command=self.clear_event_filter).pack(side="left")
         self.et = self.tree(b, ("time","pid","kind","detail"), ("时间","PID","类型","详情"), (190,90,160,1200))
         enav = ttk.Frame(b, padding=(6, 2)); enav.pack(fill="x")
         self.event_page_label = tk.StringVar(value="第 0 / 0 页")
@@ -473,21 +488,48 @@ class Inspector(tk.Tk):
                 ps=[rootp]+rootp.children(recursive=True)
             except (psutil.NoSuchProcess,psutil.AccessDenied):
                 self.q.put(("status","目标进程已退出或无法访问。")); break
+            tracked_pids = {p.pid for p in ps}
             for p in ps:
                 if self.monitor_stop.is_set(): break
                 try:
-                    self.record(db_path,p.pid,"进程",p.name()+" | "+str(p.exe()))
-                    for f in p.open_files(): self.record(db_path,p.pid,"文件句柄",f.path)
+                    parent_pid = p.ppid()
+                    try: parent_name = psutil.Process(parent_pid).name() if parent_pid else "无"
+                    except (psutil.NoSuchProcess, psutil.AccessDenied): parent_name = "未知"
+                    self.record(db_path,p.pid,"进程树",
+                        "PID=%s | PPID=%s | %s | %s | 父进程=%s" %
+                        (p.pid,parent_pid,p.name(),p.exe(),parent_name))
+                    for f in p.open_files():
+                        self.record(db_path,p.pid,"文件句柄（采样）",f.path)
                     for c in p.net_connections(kind="inet"):
                         remote=(c.raddr.ip+":"+str(c.raddr.port)) if c.raddr else "无远端"
-                        self.record(db_path,p.pid,"网络连接",c.status+" "+str(c.laddr)+" -> "+remote)
+                        local=(c.laddr.ip+":"+str(c.laddr.port)) if c.laddr else "无本地地址"
+                        self.record(db_path,p.pid,"网络连接（采样）",
+                            "%s | %s -> %s | family=%s type=%s" %
+                            (c.status,local,remote,c.family,c.type))
                 except (psutil.NoSuchProcess,psutil.AccessDenied,psutil.ZombieProcess): pass
+            try:
+                for event_time,event_pid,event_kind,event_detail in poll_sysmon_events(tracked_pids):
+                    self.record(db_path,event_pid,event_kind,event_detail,event_time)
+            except Exception as ex:
+                self.q.put(("status","Sysmon 系统事件不可用（不影响原有采样）："+str(ex)))
             self.q.put(("events_changed",None))
             self.monitor_stop.wait(2.0)
         self.running=False
 
-    def record(self,db_path,pid,kind,detail):
-        insert_event(db_path,(time.strftime("%Y-%m-%d %H:%M:%S"),pid,kind,detail))
+    def record(self,db_path,pid,kind,detail,event_time=None):
+        insert_event(db_path,(event_time or time.strftime("%Y-%m-%d %H:%M:%S"),pid,kind,detail))
+
+    def apply_event_filter(self):
+        self.event_page = 0
+        self.event_total = 0
+        self.go_event_page(0)
+        self.status.set("正在按 PID、操作类型和路径/详情筛选运行记录…")
+
+    def clear_event_filter(self):
+        self.event_pid_filter.set("")
+        self.event_kind_filter.set("")
+        self.event_detail_filter.set("")
+        self.apply_event_filter()
 
     def go_event_page_input(self):
         try:
@@ -521,7 +563,9 @@ class Inspector(tk.Tk):
 
     def event_page_worker(self,ctx,db_path,page):
         ctx.checkpoint()
-        total,rows=read_event_page(db_path,page,self.event_page_size)
+        total,rows=read_event_page(db_path,page,self.event_page_size,
+            self.event_pid_filter.get().strip(), self.event_kind_filter.get().strip(),
+            self.event_detail_filter.get().strip())
         self.q.put(("event_page_loaded",(page,total,rows)))
 
     def drain(self):
