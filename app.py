@@ -556,16 +556,17 @@ class Inspector(tk.Tk):
         self.event_page=max(0,min(max_page,int(page)))
         self.event_page_busy=True
         try:
-            self.tasks.submit(self.event_page_worker,self.events_db,self.event_page,task_name="读取运行行为页")
+            self.tasks.submit(self.event_page_worker,self.events_db,self.event_page,
+                self.event_pid_filter.get().strip(), self.event_kind_filter.get().strip(),
+                self.event_detail_filter.get().strip(), task_name="读取运行行为页")
         except Exception as ex:
             self.event_page_busy=False
             self.status.set("运行行为读取失败："+str(ex))
 
-    def event_page_worker(self,ctx,db_path,page):
+    def event_page_worker(self,ctx,db_path,page,pid_filter,kind_filter,detail_filter):
         ctx.checkpoint()
         total,rows=read_event_page(db_path,page,self.event_page_size,
-            self.event_pid_filter.get().strip(), self.event_kind_filter.get().strip(),
-            self.event_detail_filter.get().strip())
+            pid_filter,kind_filter,detail_filter)
         self.q.put(("event_page_loaded",(page,total,rows)))
 
     def drain(self):
