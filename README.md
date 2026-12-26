@@ -25,3 +25,12 @@ Install dependencies from requirements.txt and run:
     python app.py
 
 GitHub Actions builds a standalone Windows x64 executable.
+
+
+## 深度运行行为监控（增强版）
+
+运行行为页增加 PID、操作类型和路径/详情筛选，并补充进程父子关系及更完整的网络端点采样。原有字符串扫描、SQLite 保存、分页、目录设置和 CSV 导出流程保持独立。
+
+Windows 系统事件为可选增强：安装并配置 Sysmon 后，工具会尝试从 `Microsoft-Windows-Sysmon/Operational` 读取目标进程树相关事件，包括进程创建、网络连接、文件创建/删除以及注册表创建/删除/值修改/重命名。若系统未安装或未配置 Sysmon，原有 psutil 采样仍可工作。
+
+**捕获范围说明：** Sysmon 事件是否出现取决于 Sysmon 配置；默认不提供完整文件读取/写入审计，也不记录注册表读取。当前 psutil 的文件句柄和网络连接属于约两秒一次的状态采样，短暂活动可能漏掉。要获得完整文件读写/注册表读取，需要额外启用 Windows 审计策略和对象 SACL，或部署经签名的内核监控驱动；本版本不会伪称已实现这些能力。
