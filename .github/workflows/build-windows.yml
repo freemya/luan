@@ -1,7 +1,7 @@
 name: Build Windows EXE
 on:
   push:
-    branches: [main, feature/deep-runtime-monitoring]
+    branches: [main, feature/deep-runtime-monitoring, feature/game-ocr-translation]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
       - name: Run core runtime tests
         run: python -m unittest discover -s tests -v
       - name: Build standalone EXE
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name LuanRuntimeInspector app.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --collect-all rapidocr_onnxruntime --collect-all onnxruntime --name LuanRuntimeInspector app.py
       - name: Upload EXE
         uses: actions/upload-artifact@v4
         with:
