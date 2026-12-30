@@ -26,6 +26,7 @@ OcrWorker::OcrWorker(QObject *parent) : QObject(parent), impl_(std::make_unique<
 
 OcrWorker::~OcrWorker() {
     if (impl_ && impl_->apartmentInitialized) {
+        impl_->engine = nullptr;
         winrt::uninit_apartment();
         impl_->apartmentInitialized = false;
     }
