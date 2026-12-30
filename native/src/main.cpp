@@ -36,6 +36,19 @@
 #include <QQueue>
 #include "runtime_monitor.h"
 #include "string_scanner.h"
+#include "ocr_worker.h"
+#include "region_selector.h"
+#include "subtitle_overlay.h"
+#include <QCheckBox>
+#include <QScreen>
+#include <QGuiApplication>
+#include <QNetworkAccessManager>
+#include <QNetworkRequest>
+#include <QNetworkReply>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QUrlQuery>
+#include <QTextDocument>
 #include <memory>
 #include <atomic>
 Q_DECLARE_METATYPE(RuntimeEvent)
@@ -129,10 +142,114 @@ PageResult loadPage(QString path, QString tableName, QString keyword, int page) 
 QFrame* metricCard(QString title,QString value,QString note){auto*f=new QFrame;f->setObjectName("card");auto*l=new QVBoxLayout(f);l->setContentsMargins(18,16,18,16);auto*t=new QLabel(title);t->setObjectName("cardTitle");auto*v=new QLabel(value);v->setObjectName("metric");auto*n=new QLabel(note);n->setObjectName("muted");l->addWidget(t);l->addSpacing(8);l->addWidget(v);l->addWidget(n);return f;}
 class Window final:public QMainWindow{
  QStackedWidget *pages{};QTableWidget *stringsTable{},*runtimeTable{};QLineEdit *filePath{},*stringSearch{},*runtimeSearch{};QLabel *status{},*stringInfo{},*runtimeInfo{},*fileLabel{};QProgressBar *progress{};QPushButton *scanBtn{};QLineEdit *gamePath{},*gameArgs{};QPushButton *launchGameBtn{},*stopGameBtn{};QLabel *gameProcessInfo{};QProcess gameProcess;RuntimeMonitor runtimeMonitor;QQueue<RuntimeEvent> pendingRuntimeEvents;QTimer runtimeFlushTimer;QPushButton *stringPrev{},*stringNext{},*runtimePrev{},*runtimeNext{};QFutureWatcher<ScanResult> scanWatcher;QFutureWatcher<PageResult> stringWatcher,runtimeWatcher;std::shared_ptr<std::atomic_bool> scanCancel;QPushButton *cancelScanBtn{};int stringPage=0,runtimePage=0;QString activeSource;
+ QThread ocrThread;OcrWorker *ocrWorker{};QTimer ocrTimer;QNetworkAccessManager *network{};SubtitleOverlay *subtitle{};QRect ocrRegion;QLabel *ocrStatus{},*ocrRegionLabel{};QPushButton *selectRegionBtn{},*startOcrBtn{},*stopOcrBtn{};QCheckBox *showOriginalCheck{};bool ocrBusy=false,ocrActive=false,translationBusy=false;QString pendingOcrText,lastRequestedText,lastOriginal,lastTranslated;int pendingOcrCount=0;
  QWidget* makePage(QString title,QString subtitle){auto*w=new QWidget;auto*l=new QVBoxLayout(w);l->setContentsMargins(30,26,30,26);l->setSpacing(16);auto*t=new QLabel(title);t->setObjectName("pageTitle");auto*s=new QLabel(subtitle);s->setObjectName("muted");l->addWidget(t);l->addWidget(s);return w;}
  void openFolder(const QString&p){QDir().mkpath(p);QDesktopServices::openUrl(QUrl::fromLocalFile(p));}
- void buildHome(){auto*w=makePage("游戏翻译","先选择游戏程序，由 Luan 启动游戏；后续监控与屏幕文字翻译将在此流程中接入。");auto*launchPanel=new QFrame;launchPanel->setObjectName("panel");auto*ll=new QVBoxLayout(launchPanel);ll->setContentsMargins(22,20,22,20);auto*heading=new QLabel("启动游戏");heading->setStyleSheet("font-size:18px;font-weight:700;color:#f4f7fc");auto*desc=new QLabel("选择游戏 EXE，可填写启动参数。点击启动后，游戏将由本软件创建并保持进程状态显示。");desc->setObjectName("muted");desc->setWordWrap(true);auto*pickRow=new QHBoxLayout;gamePath=new QLineEdit;gamePath->setPlaceholderText("浏览并选择游戏 EXE 文件…");auto*browse=new QPushButton("浏览 EXE");browse->setObjectName("secondary");connect(browse,&QPushButton::clicked,this,[this]{auto p=QFileDialog::getOpenFileName(this,"选择游戏程序",QString(),"Windows 程序 (*.exe);;所有文件 (*.*)");if(!p.isEmpty())gamePath->setText(p);});pickRow->addWidget(gamePath,1);pickRow->addWidget(browse);auto*argsLabel=new QLabel("启动参数（可选）");argsLabel->setObjectName("muted");gameArgs=new QLineEdit;gameArgs->setPlaceholderText("例如：-windowed（留空即可）");{QSettings settings;gamePath->setText(settings.value("game/executable").toString());gameArgs->setText(settings.value("game/arguments").toString());}connect(gamePath,&QLineEdit::textChanged,this,[](const QString&v){QSettings s;s.setValue("game/executable",v);});connect(gameArgs,&QLineEdit::textChanged,this,[](const QString&v){QSettings s;s.setValue("game/arguments",v);});auto*actions=new QHBoxLayout;launchGameBtn=new QPushButton("启动游戏");launchGameBtn->setObjectName("primary");stopGameBtn=new QPushButton("停止游戏");stopGameBtn->setObjectName("secondary");stopGameBtn->setEnabled(false);actions->addWidget(launchGameBtn);actions->addWidget(stopGameBtn);actions->addStretch();gameProcessInfo=new QLabel("游戏尚未启动");gameProcessInfo->setObjectName("muted");connect(launchGameBtn,&QPushButton::clicked,this,[this]{launchSelectedGame();});connect(stopGameBtn,&QPushButton::clicked,this,[this]{if(runtimeMonitor.isRunning())runtimeMonitor.terminateProcessTree();if(gameProcess.state()!=QProcess::NotRunning){gameProcess.terminate();QTimer::singleShot(3000,this,[this]{if(gameProcess.state()!=QProcess::NotRunning)gameProcess.kill();});}gameProcessInfo->setText("正在结束游戏及其子进程…");});ll->addWidget(heading);ll->addWidget(desc);ll->addSpacing(8);ll->addLayout(pickRow);ll->addWidget(argsLabel);ll->addWidget(gameArgs);ll->addLayout(actions);ll->addWidget(gameProcessInfo);auto*hero=new QFrame;hero->setObjectName("panel");auto*hl=new QVBoxLayout(hero);hl->setContentsMargins(22,18,22,18);auto*tag=new QLabel("LUAN  /  GAME TRANSLATOR");tag->setStyleSheet("color:#75b4ff;font-size:11px;font-weight:700;letter-spacing:2px");auto*h=new QLabel("看懂游戏，不必退出游戏。");h->setStyleSheet("color:#f7f9ff;font-size:26px;font-weight:750");auto*d=new QLabel("下一阶段接入运行事件采集、屏幕区域 OCR、在线翻译和悬浮中文字幕。当前构建先提供真实可用的游戏启动与进程生命周期管理。");d->setObjectName("muted");d->setWordWrap(true);hl->addWidget(tag);hl->addWidget(h);hl->addWidget(d);auto*g=new QGridLayout;g->addWidget(metricCard("第一步","选择并启动","由 Luan 创建游戏进程"),0,0);g->addWidget(metricCard("第二步","运行监控","事件采集引擎仍待接入"),0,1);g->addWidget(metricCard("第三步","OCR 中文字幕","屏幕识别与翻译仍待接入"),0,2);auto*l=qobject_cast<QVBoxLayout*>(w->layout());l->addWidget(launchPanel);l->addWidget(hero);l->addLayout(g);l->addStretch();pages->addWidget(w);}
- void logRuntimeEvent(const QString &details){const QString conn="runtime_ui_"+QString::number((quintptr)QThread::currentThreadId());QSqlDatabase db;if(!openDb(db,dbPath(runtimeDir()),conn))return;QSqlQuery q(db);q.prepare("INSERT INTO runtime_events(time,process,details,pid,kind) VALUES(?,?,?,?,?)");q.addBindValue(QDateTime::currentDateTime().toString(Qt::ISODate));q.addBindValue(gameProcess.program().isEmpty()?QString("Luan"):QFileInfo(gameProcess.program()).fileName());q.addBindValue(details);q.addBindValue(gameProcess.processId());q.addBindValue("生命周期");q.exec();db.close();db=QSqlDatabase();QSqlDatabase::removeDatabase(conn);}
+ void buildHome(){
+    auto *w=makePage("游戏翻译","启动游戏并跟踪进程树；框选屏幕文字区域后，可实时识别并翻译为中文字幕。");
+    auto *launchPanel=new QFrame;launchPanel->setObjectName("panel");
+    auto *ll=new QVBoxLayout(launchPanel);ll->setContentsMargins(22,18,22,18);
+    auto *heading=new QLabel("启动游戏");heading->setStyleSheet("font-size:18px;font-weight:700;color:#f4f7fc");
+    auto *desc=new QLabel("由 Luan 启动游戏后自动跟踪主进程及当前存活的子进程。运行事件捕获需要 Windows Sysmon 已安装并配置。");
+    desc->setObjectName("muted");desc->setWordWrap(true);
+    auto *pickRow=new QHBoxLayout;gamePath=new QLineEdit;gamePath->setPlaceholderText("浏览并选择游戏 EXE 文件…");
+    auto *browse=new QPushButton("浏览 EXE");browse->setObjectName("secondary");
+    connect(browse,&QPushButton::clicked,this,[this]{auto p=QFileDialog::getOpenFileName(this,"选择游戏程序",QString(),"Windows 程序 (*.exe);;所有文件 (*.*)");if(!p.isEmpty())gamePath->setText(p);});
+    pickRow->addWidget(gamePath,1);pickRow->addWidget(browse);
+    auto *argsLabel=new QLabel("启动参数（可选）");argsLabel->setObjectName("muted");
+    gameArgs=new QLineEdit;gameArgs->setPlaceholderText("例如：-windowed（留空即可）");
+    {QSettings settings;gamePath->setText(settings.value("game/executable").toString());gameArgs->setText(settings.value("game/arguments").toString());}
+    connect(gamePath,&QLineEdit::textChanged,this,[](const QString&v){QSettings settings;settings.setValue("game/executable",v);});
+    connect(gameArgs,&QLineEdit::textChanged,this,[](const QString&v){QSettings settings;settings.setValue("game/arguments",v);});
+    auto *actions=new QHBoxLayout;launchGameBtn=new QPushButton("启动游戏");launchGameBtn->setObjectName("primary");
+    stopGameBtn=new QPushButton("停止游戏");stopGameBtn->setObjectName("secondary");stopGameBtn->setEnabled(false);
+    actions->addWidget(launchGameBtn);actions->addWidget(stopGameBtn);actions->addStretch();
+    gameProcessInfo=new QLabel("游戏尚未启动");gameProcessInfo->setObjectName("muted");
+    connect(launchGameBtn,&QPushButton::clicked,this,[this]{launchSelectedGame();});
+    connect(stopGameBtn,&QPushButton::clicked,this,[this]{if(runtimeMonitor.isRunning())runtimeMonitor.terminateProcessTree();if(gameProcess.state()!=QProcess::NotRunning){gameProcess.terminate();QTimer::singleShot(3000,this,[this]{if(gameProcess.state()!=QProcess::NotRunning)gameProcess.kill();});}gameProcessInfo->setText("正在结束游戏及其子进程…");});
+    ll->addWidget(heading);ll->addWidget(desc);ll->addLayout(pickRow);ll->addWidget(argsLabel);ll->addWidget(gameArgs);ll->addLayout(actions);ll->addWidget(gameProcessInfo);
+
+    auto *ocrPanel=new QFrame;ocrPanel->setObjectName("panel");
+    auto *ol=new QVBoxLayout(ocrPanel);ol->setContentsMargins(22,18,22,18);
+    auto *ocrHeading=new QLabel("屏幕 OCR 与实时翻译");ocrHeading->setStyleSheet("font-size:18px;font-weight:700;color:#f4f7fc");
+    auto *ocrDesc=new QLabel("只截取你框选的屏幕区域，不读取、注入或修改游戏进程。OCR 使用 Windows 内置识别引擎，翻译通过 MyMemory 在线服务完成。");
+    ocrDesc->setObjectName("muted");ocrDesc->setWordWrap(true);
+    auto *ocrActions=new QHBoxLayout;
+    selectRegionBtn=new QPushButton("框选文字区域");selectRegionBtn->setObjectName("secondary");
+    startOcrBtn=new QPushButton("开始识别翻译");startOcrBtn->setObjectName("primary");
+    stopOcrBtn=new QPushButton("停止");stopOcrBtn->setObjectName("secondary");stopOcrBtn->setEnabled(false);
+    ocrActions->addWidget(selectRegionBtn);ocrActions->addWidget(startOcrBtn);ocrActions->addWidget(stopOcrBtn);ocrActions->addStretch();
+    ocrRegionLabel=new QLabel("尚未选择识别区域");ocrRegionLabel->setObjectName("muted");
+    showOriginalCheck=new QCheckBox("字幕同时显示英文原文");
+    {QSettings settings;ocrRegion=settings.value("ocr/region").toRect();showOriginalCheck->setChecked(settings.value("ocr/showOriginal",false).toBool());}
+    if(ocrRegion.isValid()){ocrRegionLabel->setText(QString("识别区域：%1 × %2").arg(ocrRegion.width()).arg(ocrRegion.height()));startOcrBtn->setEnabled(true);}else startOcrBtn->setEnabled(false);
+    connect(selectRegionBtn,&QPushButton::clicked,this,[this]{auto *selector=new RegionSelector(this);selector->setAttribute(Qt::WA_DeleteOnClose);connect(selector,&RegionSelector::regionSelected,this,[this](const QRect &rect){ocrRegion=rect;QSettings settings;settings.setValue("ocr/region",rect);ocrRegionLabel->setText(QString("识别区域：%1 × %2").arg(rect.width()).arg(rect.height()));startOcrBtn->setEnabled(true);ocrStatus->setText("识别区域已保存。");});selector->show();selector->raise();selector->activateWindow();});
+    connect(startOcrBtn,&QPushButton::clicked,this,[this]{startOcr();});
+    connect(stopOcrBtn,&QPushButton::clicked,this,[this]{stopOcr();});
+    connect(showOriginalCheck,&QCheckBox::toggled,this,[this](bool checked){QSettings settings;settings.setValue("ocr/showOriginal",checked);refreshSubtitle();});
+    ocrStatus=new QLabel("Windows OCR 首次使用时会初始化识别引擎。");ocrStatus->setObjectName("muted");ocrStatus->setWordWrap(true);
+    ol->addWidget(ocrHeading);ol->addWidget(ocrDesc);ol->addLayout(ocrActions);ol->addWidget(ocrRegionLabel);ol->addWidget(showOriginalCheck);ol->addWidget(ocrStatus);
+
+    auto *hero=new QFrame;hero->setObjectName("panel");auto *hl=new QVBoxLayout(hero);hl->setContentsMargins(22,18,22,18);
+    auto *tag=new QLabel("LUAN  /  GAME TRANSLATOR");tag->setStyleSheet("color:#75b4ff;font-size:11px;font-weight:700;letter-spacing:2px");
+    auto *headline=new QLabel("看懂游戏，不必退出游戏。");headline->setStyleSheet("color:#f7f9ff;font-size:26px;font-weight:750");
+    auto *heroDesc=new QLabel("游戏进程管理、Sysmon 事件采集、屏幕 OCR、在线翻译和置顶字幕由独立组件执行。");heroDesc->setObjectName("muted");heroDesc->setWordWrap(true);
+    hl->addWidget(tag);hl->addWidget(headline);hl->addWidget(heroDesc);
+    auto *grid=new QGridLayout;grid->addWidget(metricCard("游戏进程","自动跟踪","主进程与存活子进程"),0,0);grid->addWidget(metricCard("运行事件","Sysmon","受系统日志配置影响"),0,1);grid->addWidget(metricCard("实时字幕","OCR + 翻译","Windows OCR 与在线翻译"),0,2);
+    auto *layout=qobject_cast<QVBoxLayout*>(w->layout());layout->addWidget(launchPanel);layout->addWidget(ocrPanel);layout->addWidget(hero);layout->addLayout(grid);layout->addStretch();pages->addWidget(w);
+}
+
+ void startOcr(){
+    if(!ocrRegion.isValid()){QMessageBox::information(this,"需要选择区域","请先框选游戏文字区域。");return;}
+    if(!ocrThread.isRunning()){ocrStatus->setText("OCR 工作线程未运行。");return;}
+    pendingOcrText.clear();pendingOcrCount=0;lastRequestedText.clear();ocrActive=true;ocrTimer.start(800);
+    startOcrBtn->setEnabled(false);stopOcrBtn->setEnabled(true);ocrStatus->setText("OCR 已启动，正在等待屏幕文字。");captureOcrFrame();
+ }
+ void stopOcr(){
+    ocrActive=false;ocrTimer.stop();startOcrBtn->setEnabled(ocrRegion.isValid());stopOcrBtn->setEnabled(false);
+    ocrStatus->setText("OCR 翻译已停止。");
+ }
+ void captureOcrFrame(){
+    if(!ocrActive||ocrBusy||!ocrRegion.isValid())return;
+    QScreen *screen=QGuiApplication::screenAt(ocrRegion.center());
+    if(!screen)screen=QGuiApplication::primaryScreen();
+    if(!screen){ocrStatus->setText("无法访问显示器。");return;}
+    const QRect local=ocrRegion.translated(-screen->geometry().topLeft());
+    const QPixmap shot=screen->grabWindow(0,local.x(),local.y(),local.width(),local.height());
+    if(shot.isNull()){ocrStatus->setText("屏幕截图失败；独占全屏游戏可能阻止桌面截图。");return;}
+    ocrBusy=true;const QImage image=shot.toImage();
+    QMetaObject::invokeMethod(ocrWorker,[worker=ocrWorker,image]{worker->recognize(image);},Qt::QueuedConnection);
+ }
+ void handleOcrText(const QString &text){
+    const QString normalized=text.simplified();
+    if(normalized.isEmpty()){pendingOcrText.clear();pendingOcrCount=0;return;}
+    if(normalized==pendingOcrText)++pendingOcrCount;else{pendingOcrText=normalized;pendingOcrCount=1;}
+    if(pendingOcrCount>=2&&normalized!=lastRequestedText){lastRequestedText=normalized;requestTranslation(normalized);}
+ }
+ void requestTranslation(const QString &original){
+    if(translationBusy||!network)return;
+    translationBusy=true;lastOriginal=original;ocrStatus->setText("识别到文字，正在请求在线翻译…");
+    QUrl url(QStringLiteral("https://api.mymemory.translated.net/get"));QUrlQuery query;
+    query.addQueryItem(QStringLiteral("q"),original.left(450));query.addQueryItem(QStringLiteral("langpair"),QStringLiteral("en|zh-CN"));url.setQuery(query);
+    QNetworkRequest request(url);request.setRawHeader("User-Agent","LuanGameTranslator/1.0");
+    QNetworkReply *reply=network->get(request);
+    QTimer::singleShot(6000,reply,[reply]{if(!reply->isFinished())reply->abort();});
+    connect(reply,&QNetworkReply::finished,this,[this,reply,original]{
+        translationBusy=false;
+        if(reply->error()!=QNetworkReply::NoError){ocrStatus->setText("翻译请求失败："+reply->errorString());reply->deleteLater();return;}
+        const QJsonDocument document=QJsonDocument::fromJson(reply->readAll());reply->deleteLater();
+        const QString raw=document.object().value(QStringLiteral("responseData")).toObject().value(QStringLiteral("translatedText")).toString();
+        QTextDocument html;html.setHtml(raw);lastTranslated=html.toPlainText().simplified();
+        if(lastTranslated.isEmpty()){ocrStatus->setText("翻译服务没有返回有效译文。");return;}
+        refreshSubtitle();ocrStatus->setText("OCR 识别与在线翻译完成。");
+    });
+ }
+ void refreshSubtitle(){
+    if(lastTranslated.isEmpty())return;
+    if(!subtitle)subtitle=new SubtitleOverlay;
+    subtitle->setSubtitle(lastOriginal,lastTranslated,showOriginalCheck&&showOriginalCheck->isChecked());
+ }
+void logRuntimeEvent(const QString &details){const QString conn="runtime_ui_"+QString::number((quintptr)QThread::currentThreadId());QSqlDatabase db;if(!openDb(db,dbPath(runtimeDir()),conn))return;QSqlQuery q(db);q.prepare("INSERT INTO runtime_events(time,process,details,pid,kind) VALUES(?,?,?,?,?)");q.addBindValue(QDateTime::currentDateTime().toString(Qt::ISODate));q.addBindValue(gameProcess.program().isEmpty()?QString("Luan"):QFileInfo(gameProcess.program()).fileName());q.addBindValue(details);q.addBindValue(gameProcess.processId());q.addBindValue("生命周期");q.exec();db.close();db=QSqlDatabase();QSqlDatabase::removeDatabase(conn);}
  void flushRuntimeEvents(){if(pendingRuntimeEvents.isEmpty())return;const QString conn="runtime_batch_"+QString::number((quintptr)QThread::currentThreadId());QSqlDatabase db;if(!openDb(db,dbPath(runtimeDir()),conn))return;QSqlQuery begin(db);begin.exec("BEGIN IMMEDIATE");QSqlQuery q(db);q.prepare("INSERT OR IGNORE INTO runtime_events(time,process,details,pid,kind) VALUES(?,?,?,?,?)");int written=0;while(!pendingRuntimeEvents.isEmpty()&&written<500){const RuntimeEvent e=pendingRuntimeEvents.dequeue();q.addBindValue(e.time.toString(Qt::ISODateWithMs));q.addBindValue(QString("PID %1").arg(e.pid));q.addBindValue(QString("[%1] %2").arg(e.kind,e.detail));q.addBindValue(e.pid);q.addBindValue(e.kind);if(q.exec())++written;q.finish();}QSqlQuery commit(db);commit.exec("COMMIT");db.close();db=QSqlDatabase();QSqlDatabase::removeDatabase(conn);if(runtimeInfo)runtimeInfo->setText(QString("已写入运行事件 · 最近批次 %1 条").arg(written));}
  void launchSelectedGame(){if(gameProcess.state()!=QProcess::NotRunning||runtimeMonitor.isRunning()){QMessageBox::information(this,"游戏正在运行","当前游戏进程或其子进程仍在运行，请先结束当前游戏进程树。");return;}const QString path=gamePath->text().trimmed();QFileInfo fi(path);if(path.isEmpty()||!fi.exists()||!fi.isFile()||fi.suffix().compare("exe",Qt::CaseInsensitive)!=0){QMessageBox::warning(this,"无法启动","请先浏览选择一个存在的 Windows EXE 程序。",QMessageBox::Ok);return;}gameProcess.setProgram(fi.absoluteFilePath());gameProcess.setWorkingDirectory(fi.absolutePath());gameProcess.setArguments(QProcess::splitCommand(gameArgs->text()));gameProcess.start();if(!gameProcess.waitForStarted(5000)){gameProcessInfo->setText("启动失败："+gameProcess.errorString());QMessageBox::warning(this,"启动失败",gameProcess.errorString(),QMessageBox::Ok);return;}launchGameBtn->setEnabled(false);stopGameBtn->setEnabled(true);gameProcessInfo->setText(QString("运行中 · PID %1 · %2").arg(gameProcess.processId()).arg(fi.fileName()));status->setText("● 游戏运行中");logRuntimeEvent(QString("由 Luan 启动游戏，PID=%1，路径=%2").arg(gameProcess.processId()).arg(fi.absoluteFilePath()));runtimeMonitor.startForProcess(static_cast<quint32>(gameProcess.processId()));if(runtimeInfo)runtimeInfo->setText("正在监控游戏进程树；文件、注册表和网络事件依赖 Sysmon 配置。");}
 
