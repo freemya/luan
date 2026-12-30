@@ -144,28 +144,53 @@ PageResult loadPage(QString path, QString tableName, QString keyword, int page) 
     db.close(); QSqlDatabase::removeDatabase(conn); return out;
 }
 
-QString csvField(const QString &value){QString escaped=value;escaped.replace("\\\"","\\\\"");return "\\\""+escaped+"\\\"";}
-QString exportRuntimeCsv(const QString &databasePath,const QString &outputPath){
-    const QString connection=QStringLiteral("runtime_export_%1").arg(reinterpret_cast<quintptr>(QThread::currentThreadId()));
-    QString error;QSqlDatabase db=QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"),connection);db.setDatabaseName(databasePath);
-    if(!db.open()){error=db.lastError().text();db=QSqlDatabase();QSqlDatabase::removeDatabase(connection);return error;}
+QString csvField(const QString &value) {
+    QString escaped = value;
+    escaped.replace(QStringLiteral("\\""), QStringLiteral("\\"\\\""));
+    return QStringLiteral("\\"") + escaped + QStringLiteral("\\"");
+}
+QString exportRuntimeCsv(const QString &databasePath, const QString &outputPath) {
+    const QString connection = QStringLiteral("runtime_export_%1").arg(
+        reinterpret_cast<quintptr>(QThread::currentThreadId()));
+    QString error;
+    QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+    db.setDatabaseName(databasePath);
+    if (!db.open()) {
+        error = db.lastError().text();
+        db = QSqlDatabase();
+        QSqlDatabase::removeDatabase(connection);
+        return error;
+    }
     QSaveFile file(outputPath);
-    if(!file.open(QIODevice::WriteOnly)){error=file.errorString();db.close();db=QSqlDatabase();QSqlDatabase::removeDatabase(connection);return error;}
-    file.write("\\xEF\\xBB\\xBF",3);
-    QTextStream stream(&file);stream.setEncoding(QStringConverter::Utf8);
-    stream<<"\\"时间\\",\\"PID\\",\\"事件类型\\",\\"进程\\",\\"详情\\"\\n";
+    if (!file.open(QIODevice::WriteOnly)) {
+        error = file.errorString();
+        db.close();
+        db = QSqlDatabase();
+        QSqlDatabase::removeDatabase(connection);
+        return error;
+    }
+    file.write(QByteArray::fromHex("efbbbf"));
+    QTextStream stream(&file);
+    stream.setEncoding(QStringConverter::Utf8);
+    stream << "\\"时间\\",\\"PID\\",\\"事件类型\\",\\"进程\\",\\"详情\\"\\n";
     QSqlQuery query(db);
-    if(!query.exec(QStringLiteral("SELECT time,pid,kind,process,details FROM runtime_events ORDER BY id"))){error=query.lastError().text();}
-    else while(query.next()){
-        stream<<csvField(query.value(0).toString())<<','<<csvField(query.value(1).toString())<<','
-              <<csvField(query.value(2).toString())<<','<<csvField(query.value(3).toString())<<','
-              <<csvField(query.value(4).toString())<<'\\n';
+    if (!query.exec(QStringLiteral("SELECT time,pid,kind,process,details FROM runtime_events ORDER BY id"))) {
+        error = query.lastError().text();
+    } else {
+        while (query.next()) {
+            stream << csvField(query.value(0).toString()) << ',' << csvField(query.value(1).toString()) << ','
+                   << csvField(query.value(2).toString()) << ',' << csvField(query.value(3).toString()) << ','
+                   << csvField(query.value(4).toString()) << '\\n';
+        }
     }
     stream.flush();
-    if(error.isEmpty()&&stream.status()!=QTextStream::Ok)error=QStringLiteral("写入 CSV 文件失败。");
-    if(error.isEmpty()&&!file.commit())error=file.errorString();
-    if(!error.isEmpty())file.cancelWriting();
-    db.close();db=QSqlDatabase();QSqlDatabase::removeDatabase(connection);
+    if (error.isEmpty() && stream.status() != QTextStream::Ok)
+        error = QStringLiteral("写入 CSV 文件失败。");
+    if (error.isEmpty() && !file.commit()) error = file.errorString();
+    if (!error.isEmpty()) file.cancelWriting();
+    db.close();
+    db = QSqlDatabase();
+    QSqlDatabase::removeDatabase(connection);
     return error;
 }
 QFrame* metricCard(QString title,QString value,QString note){auto*f=new QFrame;f->setObjectName("card");auto*l=new QVBoxLayout(f);l->setContentsMargins(18,16,18,16);auto*t=new QLabel(title);t->setObjectName("cardTitle");auto*v=new QLabel(value);v->setObjectName("metric");auto*n=new QLabel(note);n->setObjectName("muted");l->addWidget(t);l->addSpacing(8);l->addWidget(v);l->addWidget(n);return f;}
