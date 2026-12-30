@@ -15,6 +15,6 @@ public:
 class MyMemoryTranslationProvider final : public ITranslationProvider {
 public:
     QString name() const override;
-    QNetworkRequest buildRequest(const QString &sourceText) const override;
+    QNetworkRequest buildRequest(const QString &sourceText, const QString &sourceLanguage) const override;
     QString parseResponse(const QByteArray &payload, QString *error) const override;
 };
