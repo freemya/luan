@@ -51,13 +51,16 @@ void OcrWorker::recognize(const QImage &image) {
             if (impl_->languageTag != QStringLiteral("auto")) {
                 const Windows::Globalization::Language selected(
                     winrt::hstring(impl_->languageTag.toStdWString()));
-                if (OcrEngine::IsLanguageSupported(selected))
-                    impl_->engine = OcrEngine::TryCreateFromLanguage(selected);
-            }
-            if (!impl_->engine)
+                if (!OcrEngine::IsLanguageSupported(selected)) {
+                    emit failed(QStringLiteral("当前 Windows 未安装所选 OCR 语言包：") + impl_->languageTag);
+                    return;
+                }
+                impl_->engine = OcrEngine::TryCreateFromLanguage(selected);
+            } else {
                 impl_->engine = OcrEngine::TryCreateFromUserProfileLanguages();
+            }
             if (!impl_->engine) {
-                emit failed(QStringLiteral("Windows OCR 引擎不可用。请在 Windows 语言设置中安装英语 OCR 语言包。"));
+                emit failed(QStringLiteral("Windows OCR 引擎不可用。请在 Windows 语言设置中安装对应的 OCR 语言包，或选择自动/系统语言。"));
                 return;
             }
         }
