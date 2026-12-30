@@ -17,6 +17,15 @@ cmake --build build-native --config Release
 
 The Windows CI workflow builds the Qt application, runs Windows smoke tests for ASCII / UTF-8 / UTF-16LE / GBK scanning, translation-provider request/response parsing, Sysmon XML event parsing, SQLite paging/runtime-event persistence, CSV export, and TLS availability, then creates three artifacts: full portable package, EXE-only update, and dependencies-only update.
 
+## Native module layout
+
+- `string_scanner`: incremental multi-encoding EXE/DLL scanner and SQLite writer.
+- `runtime_monitor` + `sysmon_event_parser`: process-tree tracking and Sysmon event ingestion/parsing.
+- `runtime_store`: SQLite schema, lifecycle/event persistence, paged queries, and CSV export.
+- `ocr_worker` + `region_selector`: asynchronous Windows OCR and screen-region selection.
+- `translation_provider`: pluggable online translation interface and MyMemory implementation.
+- `subtitle_overlay`: transparent topmost subtitle window with persisted position and display anchoring.
+
 ## Implemented in the native branch
 
 - Dark Qt6 desktop UI with persistent game executable path and launch arguments.
