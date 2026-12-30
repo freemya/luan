@@ -261,7 +261,7 @@ class Window final:public QMainWindow{
     stopOcrBtn=new QPushButton("停止");stopOcrBtn->setObjectName("secondary");stopOcrBtn->setEnabled(false);
     ocrActions->addWidget(selectRegionBtn);ocrActions->addWidget(startOcrBtn);ocrActions->addWidget(stopOcrBtn);ocrActions->addStretch();
     auto *languageRow=new QHBoxLayout;auto *languageLabel=new QLabel("游戏文字语言");languageLabel->setObjectName("muted");
-    ocrLanguageCombo=new QComboBox;ocrLanguageCombo->addItem("自动 / 系统语言","auto");ocrLanguageCombo->addItem("英语","en-US");ocrLanguageCombo->addItem("日语","ja-JP");ocrLanguageCombo->addItem("韩语","ko-KR");ocrLanguageCombo->addItem("法语","fr-FR");ocrLanguageCombo->addItem("德语","de-DE");ocrLanguageCombo->addItem("西班牙语","es-ES");
+    ocrLanguageCombo=new QComboBox;ocrLanguageCombo->addItem("自动 / 系统语言","auto");ocrLanguageCombo->addItem("英语","en-US");ocrLanguageCombo->addItem("简体中文","zh-Hans");ocrLanguageCombo->addItem("繁体中文","zh-Hant");ocrLanguageCombo->addItem("日语","ja-JP");ocrLanguageCombo->addItem("韩语","ko-KR");ocrLanguageCombo->addItem("法语","fr-FR");ocrLanguageCombo->addItem("德语","de-DE");ocrLanguageCombo->addItem("西班牙语","es-ES");
     {QSettings settings;ocrLanguage=settings.value("ocr/language","en-US").toString();const int index=ocrLanguageCombo->findData(ocrLanguage);ocrLanguageCombo->setCurrentIndex(index>=0?index:1);}
     connect(ocrLanguageCombo,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int index){ocrLanguage=ocrLanguageCombo->itemData(index).toString();QSettings settings;settings.setValue("ocr/language",ocrLanguage);if(ocrWorker){const QString language=ocrLanguage;QMetaObject::invokeMethod(ocrWorker,[worker=ocrWorker,language]{worker->setLanguage(language);},Qt::QueuedConnection);}});
     languageRow->addWidget(languageLabel);languageRow->addStretch();languageRow->addWidget(ocrLanguageCombo);
@@ -316,7 +316,9 @@ class Window final:public QMainWindow{
  void requestTranslation(const QString &original){
     if(!network||!translationProvider)return;
     if(translationBusy){queuedTranslationText=original;return;}
-    translationBusy=true;lastOriginal=original;ocrStatus->setText("识别到文字，正在请求 "+translationProvider->name()+" 在线翻译…");
+    lastOriginal=original;
+    if(ocrLanguage==QStringLiteral("zh-Hans")){lastTranslated=original;refreshSubtitle();ocrStatus->setText("识别文本已是简体中文，直接显示。");return;}
+    translationBusy=true;ocrStatus->setText("识别到文字，正在请求 "+translationProvider->name()+" 在线翻译…");
     QNetworkReply *reply=network->get(translationProvider->buildRequest(original,ocrLanguage));
     QTimer::singleShot(6000,reply,[reply]{if(!reply->isFinished())reply->abort();});
     connect(reply,&QNetworkReply::finished,this,[this,reply]{
