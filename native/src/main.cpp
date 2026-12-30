@@ -260,6 +260,12 @@ QTableWidget *createDataTable() {
     shortcut->setContext(Qt::WidgetWithChildrenShortcut);
     QObject::connect(shortcut, &QShortcut::activated, table, [table] { copySelectedTableRows(table); });
     QObject::connect(table, &QWidget::customContextMenuRequested, table, [table](const QPoint &position) {
+        const QModelIndex clicked = table->indexAt(position);
+        if (clicked.isValid() && !table->selectionModel()->isSelected(clicked)) {
+            table->clearSelection();
+            table->selectRow(clicked.row());
+            table->setCurrentCell(clicked.row(), clicked.column());
+        }
         QMenu menu(table);
         QAction *copyRows = menu.addAction(QStringLiteral("复制选中行"));
         QAction *copyCell = menu.addAction(QStringLiteral("复制当前单元格"));
