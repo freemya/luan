@@ -7,6 +7,7 @@
 #include <QSqlQuery>
 #include <QVariant>
 #include <QDir>
+#include <QThread>
 #include <QChar>
 
 #include <algorithm>
