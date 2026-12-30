@@ -94,7 +94,6 @@ PageResult RuntimeStore::loadPage(const QString &databasePath, bool runtimeEvent
         count.addBindValue(pattern);
         count.addBindValue(pattern);
         count.addBindValue(pattern);
-        if (runtimeEvents) count.addBindValue(pattern);
         if (!count.exec() || !count.next()) result.error = count.lastError().text();
         else result.total = count.value(0).toLongLong();
     }
@@ -107,7 +106,6 @@ PageResult RuntimeStore::loadPage(const QString &databasePath, bool runtimeEvent
         query.addBindValue(pattern);
         query.addBindValue(pattern);
         query.addBindValue(pattern);
-        if (runtimeEvents) query.addBindValue(pattern);
         query.addBindValue(pageSize);
         query.addBindValue(page * pageSize);
         if (!query.exec()) result.error = query.lastError().text();
