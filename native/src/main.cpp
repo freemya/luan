@@ -246,7 +246,7 @@ void copySelectedTableRows(QTableWidget *table) {
     QGuiApplication::clipboard()->setText(lines.join(QLatin1Char('\\n')));
 }
 QTableWidget *createDataTable() {
-    auto *table = createDataTable();
+    auto *table = new QTableWidget;
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->setSelectionMode(QAbstractItemView::ExtendedSelection);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
