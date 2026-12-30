@@ -46,7 +46,7 @@ This is a Sysmon event-log consumer, not a kernel driver. It does not provide co
 | 1, 5 | Process creation and termination |
 | 2, 11, 15, 23, 26 | File timestamp, creation, stream, and deletion events |
 | 3, 22 | Network connections and DNS queries |
-| 6, 7 | Driver and image/DLL loads |
+| 7 | Image/DLL loads attributed to tracked game processes |
 | 8, 10 | Remote-thread creation and process access |
 | 12, 13, 14 | Registry key/value create, delete, and rename |
 | 25 | Process tampering detection |
