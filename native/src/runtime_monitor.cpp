@@ -15,7 +15,7 @@
 namespace {
 constexpr wchar_t kSysmonChannel[] = L"Microsoft-Windows-Sysmon/Operational";
 constexpr wchar_t kQuery[] =
-    L"*[System[(EventID=1 or EventID=2 or EventID=3 or EventID=5 or EventID=6 or EventID=7 or EventID=8 or "
+    L"*[System[(EventID=1 or EventID=2 or EventID=3 or EventID=5 or EventID=7 or EventID=8 or "
     L"EventID=10 or EventID=11 or EventID=12 or EventID=13 or EventID=14 or EventID=15 or EventID=22 or EventID=25 or "
     L"EventID=23 or EventID=26)]]";
 
