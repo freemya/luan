@@ -4,7 +4,7 @@
 #include <QVBoxLayout>
 #include <QGuiApplication>
 #include <QScreen>
-#include <QFont>
+#include <QFont>\n#include <QMouseEvent>\n#include <QSettings>
 
 SubtitleOverlay::SubtitleOverlay(QWidget *parent) : QWidget(parent) {
     setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
@@ -29,14 +29,57 @@ void SubtitleOverlay::setOpacity(qreal opacity) {
     setWindowOpacity(opacity_);
 }
 
+void SubtitleOverlay::setFontSize(int points) {
+    fontSize_ = qBound(12, points, 36);
+    QFont font = label_->font();
+    font.setPointSize(fontSize_);
+    label_->setFont(font);
+    QSettings settings;
+    settings.setValue("subtitle/fontSize", fontSize_);
+}
+
 void SubtitleOverlay::setSubtitle(const QString &original, const QString &translated, bool showOriginal) {
     label_->setText(showOriginal ? original + QLatin1Char('\n') + translated : translated);
     adjustSize();
-    if (QScreen *screen = QGuiApplication::primaryScreen()) {
-        const QRect area = screen->availableGeometry();
-        move(area.left() + (area.width() - width()) / 2,
-             area.bottom() - height() - 65);
+    if (!userPositioned_) {
+        if (QScreen *screen = QGuiApplication::primaryScreen()) {
+            const QRect area = screen->availableGeometry();
+            move(area.left() + (area.width() - width()) / 2,
+                 area.bottom() - height() - 65);
+        }
     }
     show();
     raise();
+}
+
+void SubtitleOverlay::mousePressEvent(QMouseEvent *event) {
+    if (event->button() == Qt::LeftButton) {
+        dragging_ = true;
+        dragOffset_ = event->globalPosition().toPoint() - frameGeometry().topLeft();
+        event->accept();
+        return;
+    }
+    QWidget::mousePressEvent(event);
+}
+
+void SubtitleOverlay::mouseMoveEvent(QMouseEvent *event) {
+    if (dragging_ && (event->buttons() & Qt::LeftButton)) {
+        const QPoint position = event->globalPosition().toPoint() - dragOffset_;
+        move(position);
+        userPositioned_ = true;
+        QSettings settings;
+        settings.setValue("subtitle/position", position);
+        event->accept();
+        return;
+    }
+    QWidget::mouseMoveEvent(event);
+}
+
+void SubtitleOverlay::mouseReleaseEvent(QMouseEvent *event) {
+    if (event->button() == Qt::LeftButton) {
+        dragging_ = false;
+        event->accept();
+        return;
+    }
+    QWidget::mouseReleaseEvent(event);
 }
