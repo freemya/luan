@@ -71,7 +71,11 @@ int main(int argc, char **argv) {
         QSqlQuery query(db);
         if (!query.exec(QStringLiteral("SELECT value,encoding FROM scan_results"))) { qCritical() << "SQLite query failed:" << query.lastError().text(); return 16; }
         QSet<QString> found;
-        while (query.next()) found.insert(query.value(0).toString() + QLatin1Char('|') + query.value(1).toString());
+        while (query.next()) {
+            const QString row = query.value(0).toString() + QLatin1Char('|') + query.value(1).toString();
+            found.insert(row);
+            qInfo().noquote() << "Found:" << row;
+        }
         if (!found.contains(QStringLiteral("ASCII_TEST_STRING|ASCII"))) { qCritical() << "ASCII fixture missing"; return 17; }
         if (!found.contains(QStringLiteral("UTF8_中文测试|UTF-8"))) { qCritical() << "UTF-8 fixture missing"; return 18; }
         if (!found.contains(QStringLiteral("UTF16_中文测试|UTF-16LE"))) { qCritical() << "UTF-16LE fixture missing"; return 19; }
