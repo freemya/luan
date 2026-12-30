@@ -120,31 +120,55 @@ bool openDb(QSqlDatabase &db, const QString &path, const QString &connection) {
 using ScanResult = StringScanResult;
 struct PageResult { QStringList rows; qint64 total=0; QString error; };
 PageResult loadPage(QString path, QString tableName, QString keyword, int page) {
-    PageResult out; const QString conn="page_worker_"+QString::number((quintptr)QThread::currentThreadId());
+    PageResult out;
+    const QString connection = "page_worker_" + QString::number(reinterpret_cast<quintptr>(QThread::currentThreadId()));
     QSqlDatabase db;
-    if(!openDb(db,path,conn)){out.error="无法打开数据库";return out;}
-    const bool runtime = tableName=="runtime_events";
-    const QString table=runtime?"runtime_events":"scan_results";
-    const QString where=runtime
+    if (!openDb(db, path, connection)) {
+        out.error = "无法打开数据库";
+        db = QSqlDatabase();
+        QSqlDatabase::removeDatabase(connection);
+        return out;
+    }
+    const bool runtime = tableName == "runtime_events";
+    const QString table = runtime ? "runtime_events" : "scan_results";
+    const QString where = runtime
         ? "(details LIKE ? OR process LIKE ? OR CAST(pid AS TEXT) LIKE ? OR kind LIKE ?)"
         : "value LIKE ?";
-    const QString select=runtime
+    const QString select = runtime
         ? "time || ' | PID ' || pid || ' | ' || kind || ' | ' || process || ' | ' || details"
         : "value";
-    const QString pattern="%"+keyword+"%";
-    QSqlQuery count(db); count.prepare("SELECT COUNT(*) FROM "+table+" WHERE "+where);
-    count.addBindValue(pattern);
-    if(runtime){count.addBindValue(pattern);count.addBindValue(pattern);count.addBindValue(pattern);}
-    if(!count.exec()||!count.next()){out.error=count.lastError().text();db.close();QSqlDatabase::removeDatabase(conn);return out;}
-    out.total=count.value(0).toLongLong();
-    QSqlQuery q(db); q.prepare("SELECT "+select+" FROM "+table+" WHERE "+where+" ORDER BY id DESC LIMIT ? OFFSET ?");
-    q.addBindValue(pattern);
-    if(runtime){q.addBindValue(pattern);q.addBindValue(pattern);q.addBindValue(pattern);}
-    q.addBindValue(PAGE_SIZE);q.addBindValue(page*PAGE_SIZE);
-    if(!q.exec())out.error=q.lastError().text();else while(q.next())out.rows<<q.value(0).toString();
-    db.close(); QSqlDatabase::removeDatabase(conn); return out;
+    const QString pattern = "%" + keyword + "%";
+    {
+        QSqlQuery count(db);
+        count.prepare("SELECT COUNT(*) FROM " + table + " WHERE " + where);
+        count.addBindValue(pattern);
+        if (runtime) {
+            count.addBindValue(pattern);
+            count.addBindValue(pattern);
+            count.addBindValue(pattern);
+        }
+        if (!count.exec() || !count.next()) out.error = count.lastError().text();
+        else out.total = count.value(0).toLongLong();
+    }
+    if (out.error.isEmpty()) {
+        QSqlQuery query(db);
+        query.prepare("SELECT " + select + " FROM " + table + " WHERE " + where + " ORDER BY id DESC LIMIT ? OFFSET ?");
+        query.addBindValue(pattern);
+        if (runtime) {
+            query.addBindValue(pattern);
+            query.addBindValue(pattern);
+            query.addBindValue(pattern);
+        }
+        query.addBindValue(PAGE_SIZE);
+        query.addBindValue(page * PAGE_SIZE);
+        if (!query.exec()) out.error = query.lastError().text();
+        else while (query.next()) out.rows << query.value(0).toString();
+    }
+    db.close();
+    db = QSqlDatabase();
+    QSqlDatabase::removeDatabase(connection);
+    return out;
 }
-
 QString csvField(const QString &value) {
     QString escaped = value;
     escaped.replace(QChar(0x22), QString(2, QChar(0x22)));
