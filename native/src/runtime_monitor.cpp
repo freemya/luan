@@ -8,6 +8,7 @@
 #include <winevt.h>
 
 #include <algorithm>
+#include <utility>
 #include <QSet>
 
 #pragma comment(lib, "wevtapi.lib")
