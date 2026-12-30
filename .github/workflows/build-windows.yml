@@ -19,8 +19,20 @@ jobs:
           pip install -r requirements.txt
       - name: Run core runtime tests
         run: python -m unittest discover -s tests -v
-      - name: Build folder-based application
-        run: pyinstaller --noconfirm --clean --onedir --windowed --collect-all rapidocr_onnxruntime --collect-all onnxruntime --name LuanRuntimeInspector app.py
+      - name: Install UPX compressor
+        shell: pwsh
+        run: |
+          choco install upx --yes --no-progress
+          $upx = Get-Command upx.exe -ErrorAction Stop
+          & $upx.Source --version
+      - name: Build folder-based application (UPX compressed)
+        shell: pwsh
+        run: |
+          $upx = Get-Command upx.exe -ErrorAction Stop
+          $upxDir = Split-Path $upx.Source
+          pyinstaller --noconfirm --clean --onedir --windowed --upx-dir "$upxDir" --collect-all rapidocr_onnxruntime --collect-all onnxruntime --name LuanRuntimeInspector app.py
+          $exe = Get-Item "dist/LuanRuntimeInspector/LuanRuntimeInspector.exe"
+          Write-Host ("Compressed EXE size: {0:N0} bytes ({1:N2} MiB)" -f $exe.Length, ($exe.Length / 1MB))
       - name: Verify package layout
         shell: pwsh
         run: |
