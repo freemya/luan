@@ -43,7 +43,8 @@ private:
     std::atomic_bool stopRequested_{false};
     quint32 rootPid_ = 0;
     QDateTime sessionStartedAt_;
-    QSet<quint32> trackedPids_;\n    QSet<quint32> livePids_;
+    QSet<quint32> trackedPids_;
+    QSet<quint32> livePids_;
     QSet<quint64> seenRecordIds_;
     quint64 lastRecordId_ = 0;
     bool sysmonUnavailableReported_ = false;
