@@ -3,9 +3,11 @@
 #include <QWidget>
 #include <QString>
 #include <QPoint>
+#include <QPointer>
 
 class QLabel;
 class QMouseEvent;
+class QScreen;
 
 class SubtitleOverlay final : public QWidget {
     Q_OBJECT
@@ -14,6 +16,7 @@ public:
     void setSubtitle(const QString &original, const QString &translated, bool showOriginal);
     void setOpacity(qreal opacity);
     void setFontSize(int points);
+    void setDefaultScreen(QScreen *screen);
 
 protected:
     void mousePressEvent(QMouseEvent *event) override;
@@ -27,4 +30,5 @@ private:
     QPoint dragOffset_;
     bool dragging_ = false;
     bool userPositioned_ = false;
+    QPointer<QScreen> defaultScreen_;
 };
