@@ -36,9 +36,10 @@ jobs:
       - name: Install Nuitka compiler
         run: python -m pip install "nuitka>=2.6,<3" zstandard
       - name: Build Nuitka standalone experiment
+        timeout-minutes: 25
         shell: pwsh
         run: |
-          python -m nuitka --standalone --msvc=latest --enable-plugin=tk-inter --windows-console-mode=disable --jobs=2 --output-dir=dist/nuitka --output-filename=LuanRuntimeInspector.exe --include-package=rapidocr_onnxruntime --include-package=onnxruntime --include-package-data=rapidocr_onnxruntime --include-package-data=onnxruntime app.py
+          python -m nuitka --standalone --msvc=latest --enable-plugin=tk-inter --windows-console-mode=disable --assume-yes-for-downloads --show-progress --jobs=4 --output-dir=dist/nuitka --output-filename=LuanRuntimeInspector.exe --include-package=rapidocr_onnxruntime --include-package=onnxruntime --include-package-data=rapidocr_onnxruntime --include-package-data=onnxruntime app.py
           $nuitkaDir = "dist/nuitka/app.dist"
           if (!(Test-Path "$nuitkaDir/LuanRuntimeInspector.exe")) {
             $candidate = Get-ChildItem "dist/nuitka" -Directory | Where-Object { Test-Path (Join-Path $_.FullName "LuanRuntimeInspector.exe") } | Select-Object -First 1
