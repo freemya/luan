@@ -20,12 +20,27 @@ Defaults: 4 concurrent workers and 32 queued tasks. Tune centrally in TaskManage
 6. Stop workers during application shutdown.
 
 ## Build
+
 Install dependencies from requirements.txt and run:
     python -m pip install -r requirements.txt
     python app.py
 
-GitHub Actions builds a standalone Windows x64 executable.
+GitHub Actions creates a folder-based Windows x64 package. The application executable
+is kept separate from the fixed runtime/dependency directory.
 
+### Windows package and updates
+
+The first installation uses the complete `LuanRuntimeInspector-Full-Package-Windows-x64`
+artifact. Extract the entire package and keep the following items together:
+
+- `LuanRuntimeInspector.exe` — application program; this is the file replaced by future updates.
+- `_internal/` — fixed Python runtime, OCR libraries, OCR models and other bundled dependencies.
+
+For later versions, download `LuanRuntimeInspector-EXE-Update-Windows-x64` and replace
+only `LuanRuntimeInspector.exe` in the existing installation folder. Do not delete,
+rename, or replace `_internal/`. This keeps the large fixed dependencies out of
+routine update downloads. A full package is still required for a fresh installation
+or when the dependency/runtime layout changes.
 
 ## 深度运行行为监控（增强版）
 
@@ -39,4 +54,4 @@ Windows 系统事件为可选增强：安装并配置 Sysmon 后，工具会尝�
 
 在主窗口点击“游戏 OCR 翻译”，框选游戏字幕/文字区域后即可开始识别。OCR 使用 RapidOCR/ONNX Runtime，在后台任务线程运行；每约 0.8 秒采样一次，并要求相同文本连续识别两次后才提交翻译，以减少画面闪烁造成的误识别。识别结果通过独立置顶字幕窗显示。可选显示英文原文。
 
-本功能只截取用户框选的屏幕区域，不读取、注入或修改游戏进程。翻译使用 MyMemory 在线接口，因此需要网络连接；第三方翻译服务可能有频率/长度限制，且文字会发送给该服务。OCR 模型随 Windows EXE 打包，首次加载会占用额外内存。全屏独占游戏、受保护画面或多显示器/DPI 缩放环境可能影响截图/悬浮窗效果；建议先使用无边框窗口模式测试。初版不提供离线翻译。
+本功能只截取用户框选的屏幕区域，不读取、注入或修改游戏进程。翻译使用 MyMemory 在线接口，因此需要网络连接；第三方翻译服务可能有频率/长度限制，且文字会发送给该服务。OCR 模型随固定运行库目录一起打包，不再塞进单个 EXE。全屏独占游戏、受保护画面或多显示器/DPI 缩放环境可能影响截图/悬浮窗效果；建议先使用无边框窗口模式测试。初版不提供离线翻译。

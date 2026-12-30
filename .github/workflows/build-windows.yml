@@ -19,12 +19,26 @@ jobs:
           pip install -r requirements.txt
       - name: Run core runtime tests
         run: python -m unittest discover -s tests -v
-      - name: Build standalone EXE
-        run: pyinstaller --noconfirm --clean --onefile --windowed --collect-all rapidocr_onnxruntime --collect-all onnxruntime --name LuanRuntimeInspector app.py
-      - name: Upload EXE
+      - name: Build folder-based application
+        run: pyinstaller --noconfirm --clean --onedir --windowed --collect-all rapidocr_onnxruntime --collect-all onnxruntime --name LuanRuntimeInspector app.py
+      - name: Verify package layout
+        shell: pwsh
+        run: |
+          if (!(Test-Path "dist/LuanRuntimeInspector/LuanRuntimeInspector.exe")) { throw "Application EXE missing" }
+          if (!(Test-Path "dist/LuanRuntimeInspector/_internal")) { throw "Fixed runtime folder missing" }
+          New-Item -ItemType Directory -Force -Path "dist/ExeUpdate" | Out-Null
+          Copy-Item "dist/LuanRuntimeInspector/LuanRuntimeInspector.exe" "dist/ExeUpdate/LuanRuntimeInspector.exe"
+      - name: Upload full package (first install)
         uses: actions/upload-artifact@v4
         with:
-          name: LuanRuntimeInspector-Windows-x64
-          path: dist/LuanRuntimeInspector.exe
+          name: LuanRuntimeInspector-Full-Package-Windows-x64
+          path: dist/LuanRuntimeInspector/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload EXE-only update
+        uses: actions/upload-artifact@v4
+        with:
+          name: LuanRuntimeInspector-EXE-Update-Windows-x64
+          path: dist/ExeUpdate/LuanRuntimeInspector.exe
           if-no-files-found: error
           retention-days: 30
