@@ -2,6 +2,10 @@
 
 Native Windows x64 desktop application written in C++17 and Qt 6. The native application does not require a Python runtime.
 
+## Compatibility target
+
+The target baseline is Windows 10 x64 build 19041 or later, with Windows 11 as a secondary target. A successful Windows Server 2022 CI build does not replace runtime validation on the target Windows 10 machine; that manual validation is still required.
+
 ## Build
 
 Requires Visual Studio 2022 (MSVC x64), CMake 3.21+, Qt 6.8 (Widgets, Concurrent, SQL, Network), and the Windows SDK C++/WinRT headers.
