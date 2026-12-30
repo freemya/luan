@@ -11,7 +11,7 @@ cmake -S native -B build-native -A x64
 cmake --build build-native --config Release
 ```
 
-The Windows CI workflow builds the Qt application, runs a scanner smoke test against generated ASCII / UTF-8 / UTF-16LE / GBK fixtures, and creates three artifacts: full portable package, EXE-only update, and dependencies-only update.
+The Windows CI workflow builds the Qt application, runs Windows smoke tests for ASCII / UTF-8 / UTF-16LE / GBK scanning, translation-provider request/response parsing, SQLite paging/runtime-event persistence, CSV export, and TLS availability, then creates three artifacts: full portable package, EXE-only update, and dependencies-only update.
 
 ## Implemented in the native branch
 
