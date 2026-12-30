@@ -35,6 +35,20 @@ When Luan starts a game, it tracks the root process and currently live descendan
 
 This is a Sysmon event-log consumer, not a kernel driver. It does not provide complete file read/write auditing, registry-read auditing, or every thread lifecycle event. Coverage depends on Sysmon configuration and Windows event retention. Direct kernel ETW collection and deeper auditing remain future work.
 
+### Sysmon event classes consumed
+
+| Sysmon Event ID | Luan event category |
+|---|---|
+| 1, 5 | Process creation and termination |
+| 2, 11, 15, 23, 26 | File timestamp, creation, stream, and deletion events |
+| 3, 22 | Network connections and DNS queries |
+| 6, 7 | Driver and image/DLL loads |
+| 8, 10 | Remote-thread creation and process access |
+| 12, 13, 14 | Registry key/value create, delete, and rename |
+| 25 | Process tampering detection |
+
+Enable the relevant event classes in the Sysmon configuration. High-volume classes such as image loads and process access can create substantial logs. Luan filters captured records to the selected game process tree; it does not change Sysmon's global configuration.
+
 ## OCR and translation requirements
 
 OCR uses the Windows.Media.Ocr API. Recognition language availability depends on Windows OCR language packs installed on the computer; install the appropriate language pack if OCR reports that no recognizer is available. Screen capture can fail for exclusive-fullscreen games; borderless/windowed mode is generally more compatible.
