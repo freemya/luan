@@ -39,6 +39,7 @@
 #include "ocr_worker.h"
 #include "region_selector.h"
 #include "subtitle_overlay.h"
+#include "translation_provider.h"
 #include <QCheckBox>
 #include <QScreen>
 #include <QGuiApplication>
@@ -197,7 +198,7 @@ QString exportRuntimeCsv(const QString &databasePath, const QString &outputPath)
 QFrame* metricCard(QString title,QString value,QString note){auto*f=new QFrame;f->setObjectName("card");auto*l=new QVBoxLayout(f);l->setContentsMargins(18,16,18,16);auto*t=new QLabel(title);t->setObjectName("cardTitle");auto*v=new QLabel(value);v->setObjectName("metric");auto*n=new QLabel(note);n->setObjectName("muted");l->addWidget(t);l->addSpacing(8);l->addWidget(v);l->addWidget(n);return f;}
 class Window final:public QMainWindow{
  QStackedWidget *pages{};QTableWidget *stringsTable{},*runtimeTable{};QLineEdit *filePath{},*stringSearch{},*runtimeSearch{};QLabel *status{},*stringInfo{},*runtimeInfo{},*fileLabel{};QProgressBar *progress{};QPushButton *scanBtn{};QLineEdit *gamePath{},*gameArgs{};QPushButton *launchGameBtn{},*stopGameBtn{};QLabel *gameProcessInfo{};QProcess gameProcess;qint64 activeGamePid=0;RuntimeMonitor runtimeMonitor;QQueue<RuntimeEvent> pendingRuntimeEvents;QTimer runtimeFlushTimer;QPushButton *stringPrev{},*stringNext{},*runtimePrev{},*runtimeNext{};QFutureWatcher<ScanResult> scanWatcher;QFutureWatcher<PageResult> stringWatcher,runtimeWatcher;QFutureWatcher<QString> exportWatcher;QPushButton *exportRuntimeBtn{};std::shared_ptr<std::atomic_bool> scanCancel;QPushButton *cancelScanBtn{};int stringPage=0,runtimePage=0;QString activeSource;
- QThread ocrThread;OcrWorker *ocrWorker{};QTimer ocrTimer,runtimeRefreshTimer;QNetworkAccessManager *network{};SubtitleOverlay *subtitle{};QRect ocrRegion;QLabel *ocrStatus{},*ocrRegionLabel{};QPushButton *selectRegionBtn{},*startOcrBtn{},*stopOcrBtn{};QCheckBox *showOriginalCheck{};bool ocrBusy=false,ocrActive=false,translationBusy=false;QString pendingOcrText,lastRequestedText,lastOriginal,lastTranslated,queuedTranslationText;int pendingOcrCount=0;
+ QThread ocrThread;OcrWorker *ocrWorker{};QTimer ocrTimer,runtimeRefreshTimer;QNetworkAccessManager *network{};std::unique_ptr<ITranslationProvider> translationProvider;SubtitleOverlay *subtitle{};QRect ocrRegion;QLabel *ocrStatus{},*ocrRegionLabel{};QPushButton *selectRegionBtn{},*startOcrBtn{},*stopOcrBtn{};QCheckBox *showOriginalCheck{};bool ocrBusy=false,ocrActive=false,translationBusy=false;QString pendingOcrText,lastRequestedText,lastOriginal,lastTranslated,queuedTranslationText;int pendingOcrCount=0;
  QWidget* makePage(QString title,QString subtitle){auto*w=new QWidget;auto*l=new QVBoxLayout(w);l->setContentsMargins(30,26,30,26);l->setSpacing(16);auto*t=new QLabel(title);t->setObjectName("pageTitle");auto*s=new QLabel(subtitle);s->setObjectName("muted");l->addWidget(t);l->addWidget(s);return w;}
  void openFolder(const QString&p){QDir().mkpath(p);QDesktopServices::openUrl(QUrl::fromLocalFile(p));}
  void buildHome(){
@@ -282,28 +283,25 @@ class Window final:public QMainWindow{
     if(pendingOcrCount>=2&&normalized!=lastRequestedText){lastRequestedText=normalized;requestTranslation(normalized);}
  }
  void requestTranslation(const QString &original){
-    if(!network)return;
+    if(!network||!translationProvider)return;
     if(translationBusy){queuedTranslationText=original;return;}
-    translationBusy=true;lastOriginal=original;ocrStatus->setText("识别到文字，正在请求在线翻译…");
-    QUrl url(QStringLiteral("https://api.mymemory.translated.net/get"));QUrlQuery query;
-    query.addQueryItem(QStringLiteral("q"),original.left(450));query.addQueryItem(QStringLiteral("langpair"),QStringLiteral("en|zh-CN"));url.setQuery(query);
-    QNetworkRequest request(url);request.setRawHeader("User-Agent","LuanGameTranslator/1.0");
-    QNetworkReply *reply=network->get(request);
+    translationBusy=true;lastOriginal=original;ocrStatus->setText("识别到文字，正在请求 "+translationProvider->name()+" 在线翻译…");
+    QNetworkReply *reply=network->get(translationProvider->buildRequest(original));
     QTimer::singleShot(6000,reply,[reply]{if(!reply->isFinished())reply->abort();});
-    connect(reply,&QNetworkReply::finished,this,[this,reply,original]{
+    connect(reply,&QNetworkReply::finished,this,[this,reply]{
         translationBusy=false;
         if(reply->error()!=QNetworkReply::NoError){ocrStatus->setText("翻译请求失败："+reply->errorString());reply->deleteLater();}
         else {
-            const QJsonDocument document=QJsonDocument::fromJson(reply->readAll());reply->deleteLater();
-            const QString raw=document.object().value(QStringLiteral("responseData")).toObject().value(QStringLiteral("translatedText")).toString();
+            QString parseError;
+            const QString raw=translationProvider->parseResponse(reply->readAll(),&parseError);reply->deleteLater();
             QTextDocument html;html.setHtml(raw);lastTranslated=html.toPlainText().simplified();
-            if(lastTranslated.isEmpty())ocrStatus->setText("翻译服务没有返回有效译文。");
+            if(lastTranslated.isEmpty())ocrStatus->setText(parseError.isEmpty()?"翻译服务没有返回有效译文。":parseError);
             else {refreshSubtitle();ocrStatus->setText("OCR 识别与在线翻译完成。");}
         }
         if(!queuedTranslationText.isEmpty()){const QString next=queuedTranslationText;queuedTranslationText.clear();requestTranslation(next);}
     });
- }
- void refreshSubtitle(){
+}
+void refreshSubtitle(){
     if(lastTranslated.isEmpty())return;
     if(!subtitle)subtitle=new SubtitleOverlay(this);
     QSettings settings;subtitle->setOpacity(settings.value("subtitle/opacity",90).toInt()/100.0);
@@ -353,7 +351,7 @@ void buildPlaceholder(QString title,QString desc){auto*w=makePage(title,desc);au
  void fillTable(QTableWidget*t,const PageResult&r){t->setRowCount(0);for(int i=0;i<r.rows.size();++i){t->insertRow(i);if(t->columnCount()==2)t->setItem(i,0,new QTableWidgetItem(QString::number(i+1)));t->setItem(i,t->columnCount()-1,new QTableWidgetItem(r.rows[i]));}}
 public:
  Window(){qRegisterMetaType<RuntimeEvent>("RuntimeEvent");setWindowTitle("Luan · Game Translator");resize(1180,760);setMinimumSize(920,640);QString ip=QCoreApplication::applicationDirPath()+"/luan.ico";if(QFileInfo::exists(ip))setWindowIcon(QIcon(ip));auto*root=new QWidget;root->setObjectName("root");auto*outer=new QHBoxLayout(root);outer->setContentsMargins(0,0,0,0);outer->setSpacing(0);auto*side=new QFrame;side->setObjectName("sidebar");side->setFixedWidth(225);auto*sl=new QVBoxLayout(side);sl->setContentsMargins(18,24,18,18);auto*brand=new QLabel("LUAN");brand->setObjectName("brand");auto*sub=new QLabel("GAME TRANSLATOR");sub->setStyleSheet("color:#6faeff;font-size:10px;font-weight:700;letter-spacing:2px");sl->addWidget(brand);sl->addWidget(sub);sl->addSpacing(28);pages=new QStackedWidget;buildHome();buildScan();buildRuntime();buildSettings();QStringList names={"游戏翻译","字符串扫描","运行行为","设置"};QList<QPushButton*> navButtons;for(int i=0;i<names.size();++i){auto*b=new QPushButton(names[i]);b->setCheckable(true);if(i==0)b->setObjectName("navActive");navButtons<<b;sl->addWidget(b);}for(int i=0;i<navButtons.size();++i){connect(navButtons[i],&QPushButton::clicked,this,[this,i,navButtons]{pages->setCurrentIndex(i);if(i==1&&!stringWatcher.isRunning())loadStrings();if(i==2&&!runtimeWatcher.isRunning())loadRuntime();for(int j=0;j<navButtons.size();++j){navButtons[j]->setObjectName(j==i?"navActive":"");navButtons[j]->style()->unpolish(navButtons[j]);navButtons[j]->style()->polish(navButtons[j]);}});}sl->addStretch();auto*foot=new QLabel("NATIVE WINDOWS BUILD\n游戏翻译 · 无需 Python");foot->setObjectName("muted");sl->addWidget(foot);auto*main=new QWidget;auto*ml=new QVBoxLayout(main);ml->setContentsMargins(0,0,0,0);auto*top=new QFrame;top->setStyleSheet("background:#0e1728;border-bottom:1px solid #202d43");top->setFixedHeight(58);auto*tl=new QHBoxLayout(top);auto*crumb=new QLabel("WORKSPACE  /  LUAN");crumb->setObjectName("muted");status=new QLabel("● 就绪");status->setStyleSheet("color:#6bd6a0;font-weight:600");tl->addWidget(crumb);tl->addStretch();tl->addWidget(status);ml->addWidget(top);ml->addWidget(pages,1);outer->addWidget(side);outer->addWidget(main,1);setCentralWidget(root);setStyleSheet(STYLE);
- network=new QNetworkAccessManager(this);ocrWorker=new OcrWorker;ocrWorker->moveToThread(&ocrThread);connect(&ocrThread,&QThread::finished,ocrWorker,&QObject::deleteLater);connect(ocrWorker,&OcrWorker::recognized,this,[this](const QString &text){ocrBusy=false;if(ocrActive)handleOcrText(text);});connect(ocrWorker,&OcrWorker::failed,this,[this](const QString &message){ocrBusy=false;ocrActive=false;ocrTimer.stop();startOcrBtn->setEnabled(ocrRegion.isValid());stopOcrBtn->setEnabled(false);ocrStatus->setText(message);});ocrThread.start();ocrTimer.setInterval(800);connect(&ocrTimer,&QTimer::timeout,this,[this]{captureOcrFrame();});
+ network=new QNetworkAccessManager(this);translationProvider=std::make_unique<MyMemoryTranslationProvider>();ocrWorker=new OcrWorker;ocrWorker->moveToThread(&ocrThread);connect(&ocrThread,&QThread::finished,ocrWorker,&QObject::deleteLater);connect(ocrWorker,&OcrWorker::recognized,this,[this](const QString &text){ocrBusy=false;if(ocrActive)handleOcrText(text);});connect(ocrWorker,&OcrWorker::failed,this,[this](const QString &message){ocrBusy=false;ocrActive=false;ocrTimer.stop();startOcrBtn->setEnabled(ocrRegion.isValid());stopOcrBtn->setEnabled(false);ocrStatus->setText(message);});ocrThread.start();ocrTimer.setInterval(800);connect(&ocrTimer,&QTimer::timeout,this,[this]{captureOcrFrame();});
  connect(&runtimeMonitor,&RuntimeMonitor::eventCaptured,this,[this](const RuntimeEvent &event){pendingRuntimeEvents.enqueue(event);});
  connect(&runtimeMonitor,&RuntimeMonitor::monitorStatus,this,[this](const QString &message){if(runtimeInfo)runtimeInfo->setText(message);});
  connect(&runtimeMonitor,&RuntimeMonitor::processTreeFinished,this,[this]{if(runtimeInfo)runtimeInfo->setText("游戏及其子进程均已退出，运行行为监控结束。");if(launchGameBtn)launchGameBtn->setEnabled(true);if(stopGameBtn)stopGameBtn->setEnabled(false);status->setText("● 就绪");});
