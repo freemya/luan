@@ -329,7 +329,7 @@ class Window final:public QMainWindow{
 void refreshSubtitle(){
     if(lastTranslated.isEmpty())return;
     if(!subtitle)subtitle=new SubtitleOverlay(this);
-    QSettings settings;subtitle->setOpacity(settings.value("subtitle/opacity",90).toInt()/100.0);
+    QSettings settings;subtitle->setOpacity(settings.value("subtitle/opacity",90).toInt()/100.0);subtitle->setFontSize(settings.value("subtitle/fontSize",19).toInt());
     subtitle->setSubtitle(lastOriginal,lastTranslated,showOriginalCheck&&showOriginalCheck->isChecked());
  }
 void logRuntimeEvent(const QString &details) {
