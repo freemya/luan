@@ -22,6 +22,7 @@ The Windows CI workflow builds the Qt application, runs a scanner smoke test aga
 - Runtime event CSV export with UTF-8 BOM, streamed from SQLite in a background task.
 - Incremental EXE/DLL string scanning for ASCII, UTF-8, UTF-16LE, and GBK.
 - Scanner source path, byte offset, encoding label, SQLite deduplication, progress, cancellation, and an automated Windows smoke test.
+- Multi-row table selection, Ctrl+C copying, and context-menu copying of selected rows or the current cell.
 - User-selected screen region capture and Windows built-in OCR through C++/WinRT, with selectable English, Simplified/Traditional Chinese, Japanese, Korean, French, German, and Spanish language packs.
 - Pluggable translation-provider interface with an online MyMemory provider.
 - OCR text stability check, asynchronous translation requests, and a transparent always-on-top subtitle overlay.
@@ -44,5 +45,5 @@ The current online provider requires an internet connection and uses MyMemory's 
 
 - Direct kernel ETW collection and broader file/registry/thread auditing.
 - Offline translation provider and configurable provider credentials/endpoints.
-- Additional subtitle styling controls (font family, text color, background color) and multi-monitor placement.
+- Additional subtitle styling controls (font family, text color, background color).
 - End-to-end manual validation on the target Windows 10 build and representative games, including exclusive-fullscreen capture and Sysmon configuration coverage.
