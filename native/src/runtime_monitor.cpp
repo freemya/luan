@@ -290,6 +290,11 @@ void RuntimeMonitor::pollSysmon() {
         RuntimeEvent event;
         event.time = item.time.isValid() ? item.time : QDateTime::currentDateTime();
         event.pid = eventPid;
+        if ((item.eventId == 8 || item.eventId == 10) && eventPid == item.targetPid && eventPid != item.pid)
+            event.processName = item.data.value(QStringLiteral("TargetImage"));
+        if (event.processName.isEmpty()) event.processName = item.data.value(QStringLiteral("Image"));
+        if (event.processName.isEmpty()) event.processName = item.data.value(QStringLiteral("SourceImage"));
+        if (event.processName.isEmpty()) event.processName = item.data.value(QStringLiteral("ProcessName"));
         event.kind = eventKind(item.eventId);
         event.detail = makeDetail(item);
         emit eventCaptured(event);
