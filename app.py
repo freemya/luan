@@ -6,6 +6,7 @@ from core_runtime import TaskManager, TaskCancelled
 from scan_store import create_store, insert_rows, set_metadata, list_stores, search_page
 from runtime_store import create_event_store, insert_event, read_event_page, export_events_csv
 from windows_events import poll_sysmon_events
+from game_ocr import GameOCRWindow
 
 class Inspector(tk.Tk):
     def __init__(self):
@@ -53,6 +54,7 @@ class Inspector(tk.Tk):
         self.render_generation = 0
         self.search_busy = False
         self.search_text = ""
+        self.game_ocr_window = None
 
         bar = ttk.Frame(self, padding=10); bar.pack(fill="x")
         self.path = tk.StringVar()
@@ -62,6 +64,7 @@ class Inspector(tk.Tk):
         ttk.Button(bar, text="启动并监控", command=self.launch).pack(side="left", padx=4)
         ttk.Button(bar, text="停止采样", command=self.stop).pack(side="left", padx=4)
         ttk.Button(bar, text="取消扫描", command=self.cancel_scan).pack(side="left", padx=4)
+        ttk.Button(bar, text="游戏 OCR 翻译", command=self.open_game_ocr).pack(side="left", padx=4)
         self.status = tk.StringVar(value="请选择你有权分析的 EXE 或 DLL。")
         ttk.Label(self, textvariable=self.status, padding=8).pack(fill="x")
         pf = ttk.Frame(self, padding=(10, 0, 10, 6)); pf.pack(fill="x")
@@ -197,6 +200,17 @@ class Inspector(tk.Tk):
             self.status.set("已复制当前单元格。")
         except (ValueError, IndexError):
             self.status.set("无法复制当前单元格。")
+
+    def open_game_ocr(self):
+        if self.game_ocr_window is not None:
+            try:
+                if self.game_ocr_window.window.winfo_exists():
+                    self.game_ocr_window.window.deiconify()
+                    self.game_ocr_window.window.lift()
+                    return
+            except tk.TclError:
+                pass
+        self.game_ocr_window = GameOCRWindow(self, self.tasks, self.q)
 
     def choose(self):
         p=filedialog.askopenfilename(filetypes=[("Programs","*.exe *.dll"),("All files","*.*")])
@@ -586,6 +600,8 @@ class Inspector(tk.Tk):
                 self.progress.configure(value=pct)
                 self.progress_text.set("%s %d%%"%(data.get("message") or "后台任务",pct))
             elif kind=="task_cancelled":
+                if data.get("name")=="游戏 OCR 翻译" and self.game_ocr_window:
+                    self.game_ocr_window.handle_event("game_ocr_status","游戏 OCR 已停止。")
                 if self.scan_busy:
                     self.scan_busy=False; self.scan_handle=None; self.scan_btn.state(["!disabled"])
                     self.status.set("扫描未完成：任务已取消，已收集 %d 条候选字符串。"%len(self.strings))
@@ -595,6 +611,8 @@ class Inspector(tk.Tk):
                 if self.event_page_busy:
                     self.event_page_busy=False; self.status.set("运行行为分页读取已取消。")
             elif kind=="task_failed":
+                if data.get("name")=="游戏 OCR 翻译" and self.game_ocr_window:
+                    self.game_ocr_window.handle_event("game_ocr_status","OCR 任务失败："+data.get("error","未知错误"))
                 error=data.get("error","未知错误")
                 if data.get("name")=="多语言字符串扫描":
                     self.scan_busy=False; self.scan_handle=None; self.scan_btn.state(["!disabled"])
@@ -664,6 +682,9 @@ class Inspector(tk.Tk):
                 self.event_next_btn.state(["!disabled"] if has_next else ["disabled"])
                 self.event_last_btn.state(["!disabled"] if has_next else ["disabled"])
                 self.event_page_go_btn.state(["!disabled"] if total else ["disabled"])
+            elif kind=="game_ocr_status" or kind=="game_ocr_text":
+                if self.game_ocr_window:
+                    self.game_ocr_window.handle_event(kind,data)
             elif kind=="status": self.status.set(data)
         if self.render_target is not None:
             self.render_chunk()
@@ -725,6 +746,8 @@ class Inspector(tk.Tk):
         self.tasks.submit(worker,task_name="运行行为导出")
 
     def close(self):
+        if self.game_ocr_window:
+            self.game_ocr_window.close()
         self.monitor_stop.set(); self.scan_cancel.set()
         if self.scan_handle: self.scan_handle.cancel_event.set()
         self.tasks.shutdown(wait=False)
