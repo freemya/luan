@@ -102,6 +102,8 @@ ParsedEvent parseXml(const QString &xml) {
 QString makeDetail(const ParsedEvent &event) {
     static const QStringList keys = {
         QStringLiteral("Image"), QStringLiteral("ParentImage"),
+        QStringLiteral("SourceImage"), QStringLiteral("TargetImage"),
+        QStringLiteral("SourceProcessId"), QStringLiteral("TargetProcessId"),
         QStringLiteral("CommandLine"), QStringLiteral("ImageLoaded"),
         QStringLiteral("TargetImage"), QStringLiteral("TargetFilename"),
         QStringLiteral("TargetObject"), QStringLiteral("Details"),
@@ -269,7 +271,7 @@ void RuntimeMonitor::pollSysmon() {
         if (!isTracked(item.pid)) continue;
         RuntimeEvent event;
         event.time = item.time.isValid() ? item.time : QDateTime::currentDateTime();
-        event.pid = item.pid;
+        event.pid = eventPid;
         event.kind = eventKind(item.eventId);
         event.detail = makeDetail(item);
         emit eventCaptured(event);
