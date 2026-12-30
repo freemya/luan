@@ -154,7 +154,7 @@ int main(int argc, char **argv) {
     }
     if (stringPage.cells.isEmpty() || stringPage.cells.first().size() != 4 ||
         stringPage.cells.first().value(1) != QStringLiteral("UTF-8") ||
-        stringPage.cells.first().value(3) != sourcePath) {
+        stringPage.cells.first().value(3) != source) {
         qCritical() << "Scanner metadata paging failed";
         return 32;
     }
