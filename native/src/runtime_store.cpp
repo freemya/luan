@@ -159,7 +159,7 @@ int RuntimeStore::appendEvents(const QString &databasePath, QQueue<RuntimeEvent>
                     const RuntimeEvent event = pendingEvents.dequeue();
                     processedEvents.enqueue(event);
                     query.addBindValue(event.time.toString(Qt::ISODateWithMs));
-                    query.addBindValue(QStringLiteral("PID %1").arg(event.pid));
+                    query.addBindValue(event.processName.isEmpty() ? QStringLiteral("PID %1").arg(event.pid) : event.processName);
                     query.addBindValue(QStringLiteral("[%1] %2").arg(event.kind, event.detail));
                     query.addBindValue(event.pid);
                     query.addBindValue(event.kind);
