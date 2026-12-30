@@ -41,6 +41,7 @@ void SubtitleOverlay::setFontSize(int points) {
     QFont font = label_->font();
     font.setPointSize(fontSize_);
     label_->setFont(font);
+    adjustSize();
     QSettings settings;
     settings.setValue("subtitle/fontSize", fontSize_);
 }
