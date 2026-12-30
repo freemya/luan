@@ -1,26 +1,27 @@
-# Luan Runtime Inspector — Native C++ edition
+# Luan Runtime Inspector — Native Qt edition
 
-Native Windows rewrite track. Uses Win32 controls and the MSVC C++ runtime linked statically (/MT); no Python or .NET runtime is required.
+A native Windows x64 desktop application built with C++17 and Qt 6 Widgets. No Python runtime is required.
 
 ## Build
 
-On Windows with Visual Studio 2022 Build Tools (Desktop development with C++) and CMake:
+Requires Visual Studio 2022 (MSVC x64), CMake 3.21+, and Qt 6.8 Widgets + Concurrent.
 
 ```powershell
 cmake -S native -B build-native -A x64
 cmake --build build-native --config Release
 ```
 
-Output: build-native/Release/LuanRuntimeInspector.exe
+## Portable package
 
-## Migration status
+The GitHub Actions workflow installs Qt 6.8.3 and uses `windeployqt` to assemble the EXE with the Qt DLLs and platform plugins required at runtime. Keep the deployed DLLs and plugin folders alongside the EXE.
 
-- [x] Native Win32 application shell
-- [x] EXE/DLL file picker
-- [x] Background cancellable ASCII string scan with progress
+## Current migration status
+
+- [x] Qt 6 dark desktop shell with navigation and dashboard
+- [x] EXE/DLL selection and background ASCII string scan
 - [ ] UTF-8 / UTF-16LE / GBK decoding and SQLite-backed result paging
 - [ ] Process launch and runtime behavior monitoring
 - [ ] Sysmon event integration
 - [ ] Game-region OCR and online translation
 
-This branch is a migration baseline, not yet a feature-complete replacement. Existing Python branches remain unchanged as fallback.
+The Qt UI is a native migration baseline; the remaining modules are not yet feature-complete. Existing Python branches remain available as fallback.
