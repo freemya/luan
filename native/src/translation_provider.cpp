@@ -9,11 +9,17 @@ QString MyMemoryTranslationProvider::name() const {
     return QStringLiteral("MyMemory");
 }
 
-QNetworkRequest MyMemoryTranslationProvider::buildRequest(const QString &sourceText) const {
+QNetworkRequest MyMemoryTranslationProvider::buildRequest(const QString &sourceText, const QString &sourceLanguage) const {
     QUrl url(QStringLiteral("https://api.mymemory.translated.net/get"));
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("q"), sourceText.left(450));
-    query.addQueryItem(QStringLiteral("langpair"), QStringLiteral("en|zh-CN"));
+    QString language = QStringLiteral("en");
+    if (sourceLanguage == QStringLiteral("ja-JP")) language = QStringLiteral("ja");
+    else if (sourceLanguage == QStringLiteral("ko-KR")) language = QStringLiteral("ko");
+    else if (sourceLanguage == QStringLiteral("fr-FR")) language = QStringLiteral("fr");
+    else if (sourceLanguage == QStringLiteral("de-DE")) language = QStringLiteral("de");
+    else if (sourceLanguage == QStringLiteral("es-ES")) language = QStringLiteral("es");
+    query.addQueryItem(QStringLiteral("langpair"), language + QStringLiteral("|zh-CN"));
     url.setQuery(query);
     QNetworkRequest request(url);
     request.setRawHeader("User-Agent", "LuanGameTranslator/1.0");
