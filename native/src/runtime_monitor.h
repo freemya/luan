@@ -29,6 +29,7 @@ public:
 signals:
     void eventCaptured(const RuntimeEvent &event);
     void monitorStatus(const QString &message);
+    void processTreeFinished();
 
 protected:
     void run() override;
