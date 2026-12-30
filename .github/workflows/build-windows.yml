@@ -30,34 +30,25 @@ jobs:
         run: |
           $upx = Get-Command upx.exe -ErrorAction Stop
           $upxDir = Split-Path $upx.Source
-          pyinstaller --noconfirm --clean --onedir --windowed --upx-dir "$upxDir" --collect-all rapidocr_onnxruntime --collect-all onnxruntime --name LuanRuntimeInspector app.py
+          pyinstaller --noconfirm --clean --onedir --windowed --upx-dir "$upxDir" --collect-all rapidocr_onnxruntime --collect-all onnxruntime --optimize=2 --name LuanRuntimeInspector app.py
           $exe = Get-Item "dist/LuanRuntimeInspector/LuanRuntimeInspector.exe"
           Write-Host ("Compressed EXE size: {0:N0} bytes ({1:N2} MiB)" -f $exe.Length, ($exe.Length / 1MB))
-      - name: Install Nuitka compiler
-        run: python -m pip install "nuitka>=2.6,<3" zstandard
-      - name: Build Nuitka standalone experiment
-        timeout-minutes: 60
+      - name: Compress main EXE with UPX
         shell: pwsh
         run: |
-          python -m nuitka --standalone --msvc=latest --enable-plugin=tk-inter --windows-console-mode=disable --assume-yes-for-downloads --show-progress --jobs=4 --output-dir=dist/nuitka --output-filename=LuanRuntimeInspector.exe --include-package=rapidocr_onnxruntime --include-package-data=rapidocr_onnxruntime --include-package-data=onnxruntime --nofollow-import-to=onnxruntime.transformers.* --nofollow-import-to=onnxruntime.tools.* --nofollow-import-to=onnxruntime.training.* --nofollow-import-to=onnxruntime.quantization.* --nofollow-import-to=onnxruntime.datasets.* app.py
-          $nuitkaDir = "dist/nuitka/app.dist"
-          if (!(Test-Path "$nuitkaDir/LuanRuntimeInspector.exe")) {
-            $candidate = Get-ChildItem "dist/nuitka" -Directory | Where-Object { Test-Path (Join-Path $_.FullName "LuanRuntimeInspector.exe") } | Select-Object -First 1
-            if ($null -eq $candidate) { throw "Nuitka standalone EXE missing" }
-            $nuitkaDir = $candidate.FullName
+          $upx = Get-Command upx.exe -ErrorAction Stop
+          $exePath = "dist/LuanRuntimeInspector/LuanRuntimeInspector.exe"
+          $backup = "$exePath.uncompressed"
+          Copy-Item $exePath $backup -Force
+          & $upx.Source --best --lzma --force $exePath
+          if ($LASTEXITCODE -ne 0) {
+            Copy-Item $backup $exePath -Force
+            Write-Warning "UPX could not compress the main EXE; keeping the original."
+          } else {
+            Remove-Item $backup -Force
           }
-          $exe = Get-Item (Join-Path $nuitkaDir "LuanRuntimeInspector.exe")
-          Write-Host ("Nuitka EXE size: {0:N0} bytes ({1:N2} MiB)" -f $exe.Length, ($exe.Length / 1MB))
-          $files = Get-ChildItem $nuitkaDir -Recurse -File
-          Write-Host ("Nuitka package files: {0}; total bytes: {1:N0}" -f $files.Count, (($files | Measure-Object Length -Sum).Sum))
-          if (!($files | Where-Object { $_.Name -like "*onnxruntime*" })) { throw "Nuitka package is missing ONNX Runtime binaries" }
-          if (!($files | Where-Object { $_.Extension -eq ".onnx" })) { throw "Nuitka package is missing OCR model files" }
-          "NUITKA_DIST=$nuitkaDir" | Out-File -FilePath $env:GITHUB_ENV -Append
-      - name: Prepare Nuitka artifacts
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path "dist/NuitkaExeUpdate" | Out-Null
-          Copy-Item "$env:NUITKA_DIST/LuanRuntimeInspector.exe" "dist/NuitkaExeUpdate/LuanRuntimeInspector.exe"
+          $exe = Get-Item $exePath
+          Write-Host ("Final optimized EXE size: {0:N0} bytes ({1:N2} MiB)" -f $exe.Length, ($exe.Length / 1MB))
       - name: Verify package layout
         shell: pwsh
         run: |
@@ -70,20 +61,6 @@ jobs:
         with:
           name: LuanRuntimeInspector-Full-Package-Windows-x64
           path: dist/LuanRuntimeInspector/
-          if-no-files-found: error
-          retention-days: 30
-      - name: Upload Nuitka full package (experimental)
-        uses: actions/upload-artifact@v4
-        with:
-          name: LuanRuntimeInspector-Nuitka-Full-Package-Windows-x64
-          path: ${{ env.NUITKA_DIST }}/
-          if-no-files-found: error
-          retention-days: 30
-      - name: Upload Nuitka EXE-only update (experimental)
-        uses: actions/upload-artifact@v4
-        with:
-          name: LuanRuntimeInspector-Nuitka-EXE-Update-Windows-x64
-          path: dist/NuitkaExeUpdate/LuanRuntimeInspector.exe
           if-no-files-found: error
           retention-days: 30
       - name: Upload EXE-only update
