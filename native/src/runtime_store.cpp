@@ -81,7 +81,7 @@ PageResult RuntimeStore::loadPage(const QString &databasePath, bool runtimeEvent
     const QString table = runtimeEvents ? QStringLiteral("runtime_events") : QStringLiteral("scan_results");
     const QString where = runtimeEvents
         ? QStringLiteral("(details LIKE ? OR process LIKE ? OR CAST(pid AS TEXT) LIKE ? OR kind LIKE ?)")
-        : QStringLiteral("value LIKE ?");
+        : QStringLiteral("(value LIKE ? OR source LIKE ? OR encoding LIKE ? OR CAST(offset AS TEXT) LIKE ?)");
     const QString select = runtimeEvents
         ? QStringLiteral("time || ' | PID ' || pid || ' | ' || kind || ' | ' || process || ' | ' || details")
         : QStringLiteral("value, encoding, CAST(offset AS TEXT), source");
@@ -91,11 +91,10 @@ PageResult RuntimeStore::loadPage(const QString &databasePath, bool runtimeEvent
         QSqlQuery count(db);
         count.prepare(QStringLiteral("SELECT COUNT(*) FROM ") + table + QStringLiteral(" WHERE ") + where);
         count.addBindValue(pattern);
-        if (runtimeEvents) {
-            count.addBindValue(pattern);
-            count.addBindValue(pattern);
-            count.addBindValue(pattern);
-        }
+        count.addBindValue(pattern);
+        count.addBindValue(pattern);
+        count.addBindValue(pattern);
+        if (runtimeEvents) count.addBindValue(pattern);
         if (!count.exec() || !count.next()) result.error = count.lastError().text();
         else result.total = count.value(0).toLongLong();
     }
@@ -105,11 +104,10 @@ PageResult RuntimeStore::loadPage(const QString &databasePath, bool runtimeEvent
         query.prepare(QStringLiteral("SELECT ") + select + QStringLiteral(" FROM ") + table +
                       QStringLiteral(" WHERE ") + where + QStringLiteral(" ORDER BY id DESC LIMIT ? OFFSET ?"));
         query.addBindValue(pattern);
-        if (runtimeEvents) {
-            query.addBindValue(pattern);
-            query.addBindValue(pattern);
-            query.addBindValue(pattern);
-        }
+        query.addBindValue(pattern);
+        query.addBindValue(pattern);
+        query.addBindValue(pattern);
+        if (runtimeEvents) query.addBindValue(pattern);
         query.addBindValue(pageSize);
         query.addBindValue(page * pageSize);
         if (!query.exec()) result.error = query.lastError().text();
