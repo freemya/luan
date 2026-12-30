@@ -172,7 +172,7 @@ QString exportRuntimeCsv(const QString &databasePath, const QString &outputPath)
     file.write(QByteArray::fromHex("efbbbf"));
     QTextStream stream(&file);
     stream.setEncoding(QStringConverter::Utf8);
-    stream << QStringLiteral("时间,PID,事件类型,进程,详情\\n");
+    stream << QStringLiteral("时间,PID,事件类型,进程,详情\n");
     QSqlQuery query(db);
     if (!query.exec(QStringLiteral("SELECT time,pid,kind,process,details FROM runtime_events ORDER BY id"))) {
         error = query.lastError().text();
@@ -180,7 +180,7 @@ QString exportRuntimeCsv(const QString &databasePath, const QString &outputPath)
         while (query.next()) {
             stream << csvField(query.value(0).toString()) << ',' << csvField(query.value(1).toString()) << ','
                    << csvField(query.value(2).toString()) << ',' << csvField(query.value(3).toString()) << ','
-                   << csvField(query.value(4).toString()) << '\\n';
+                   << csvField(query.value(4).toString()) << '\n';
         }
     }
     stream.flush();
