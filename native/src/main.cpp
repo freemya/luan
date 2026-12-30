@@ -104,16 +104,28 @@ PageResult loadPage(QString path, QString tableName, QString keyword, int page) 
     PageResult out; const QString conn="page_worker_"+QString::number((quintptr)QThread::currentThreadId());
     QSqlDatabase db;
     if(!openDb(db,path,conn)){out.error="无法打开数据库";return out;}
-    const QString table=tableName=="runtime_events"?"runtime_events":"scan_results";
-    const QString column=table=="runtime_events"?"details":"value";
-    QSqlQuery count(db); count.prepare("SELECT COUNT(*) FROM "+table+" WHERE "+column+" LIKE ?"); count.addBindValue("%"+keyword+"%");
+    const bool runtime = tableName=="runtime_events";
+    const QString table=runtime?"runtime_events":"scan_results";
+    const QString where=runtime
+        ? "(details LIKE ? OR process LIKE ? OR CAST(pid AS TEXT) LIKE ? OR kind LIKE ?)"
+        : "value LIKE ?";
+    const QString select=runtime
+        ? "time || ' | PID ' || pid || ' | ' || kind || ' | ' || process || ' | ' || details"
+        : "value";
+    const QString pattern="%"+keyword+"%";
+    QSqlQuery count(db); count.prepare("SELECT COUNT(*) FROM "+table+" WHERE "+where);
+    count.addBindValue(pattern);
+    if(runtime){count.addBindValue(pattern);count.addBindValue(pattern);count.addBindValue(pattern);}
     if(!count.exec()||!count.next()){out.error=count.lastError().text();db.close();QSqlDatabase::removeDatabase(conn);return out;}
     out.total=count.value(0).toLongLong();
-    QSqlQuery q(db); q.prepare("SELECT "+column+" FROM "+table+" WHERE "+column+" LIKE ? ORDER BY id DESC LIMIT ? OFFSET ?");
-    q.addBindValue("%"+keyword+"%");q.addBindValue(PAGE_SIZE);q.addBindValue(page*PAGE_SIZE);
+    QSqlQuery q(db); q.prepare("SELECT "+select+" FROM "+table+" WHERE "+where+" ORDER BY id DESC LIMIT ? OFFSET ?");
+    q.addBindValue(pattern);
+    if(runtime){q.addBindValue(pattern);q.addBindValue(pattern);q.addBindValue(pattern);}
+    q.addBindValue(PAGE_SIZE);q.addBindValue(page*PAGE_SIZE);
     if(!q.exec())out.error=q.lastError().text();else while(q.next())out.rows<<q.value(0).toString();
     db.close(); QSqlDatabase::removeDatabase(conn); return out;
 }
+
 QFrame* metricCard(QString title,QString value,QString note){auto*f=new QFrame;f->setObjectName("card");auto*l=new QVBoxLayout(f);l->setContentsMargins(18,16,18,16);auto*t=new QLabel(title);t->setObjectName("cardTitle");auto*v=new QLabel(value);v->setObjectName("metric");auto*n=new QLabel(note);n->setObjectName("muted");l->addWidget(t);l->addSpacing(8);l->addWidget(v);l->addWidget(n);return f;}
 class Window final:public QMainWindow{
  QStackedWidget *pages{};QTableWidget *stringsTable{},*runtimeTable{};QLineEdit *filePath{},*stringSearch{},*runtimeSearch{};QLabel *status{},*stringInfo{},*runtimeInfo{},*fileLabel{};QProgressBar *progress{};QPushButton *scanBtn{};QLineEdit *gamePath{},*gameArgs{};QPushButton *launchGameBtn{},*stopGameBtn{};QLabel *gameProcessInfo{};QProcess gameProcess;RuntimeMonitor runtimeMonitor;QQueue<RuntimeEvent> pendingRuntimeEvents;QTimer runtimeFlushTimer;QPushButton *stringPrev{},*stringNext{},*runtimePrev{},*runtimeNext{};QFutureWatcher<ScanResult> scanWatcher;QFutureWatcher<PageResult> stringWatcher,runtimeWatcher;std::shared_ptr<std::atomic_bool> scanCancel;QPushButton *cancelScanBtn{};int stringPage=0,runtimePage=0;QString activeSource;
