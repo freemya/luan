@@ -1,0 +1,82 @@
+#include "string_scanner.h"
+
+#include <QCoreApplication>
+#include <QFile>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QDebug>
+
+#include <atomic>
+#include <string>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    QTemporaryDir temp;
+    if (!temp.isValid()) return 10;
+
+    const QString source = temp.filePath(QStringLiteral("encoding-fixture.bin"));
+    const QString database = temp.filePath(QStringLiteral("strings.sqlite"));
+    QByteArray payload;
+    payload.append("ASCII_TEST_STRING\n");
+    payload.append(QStringLiteral("UTF8_中文测试").toUtf8());
+    payload.append('\n');
+
+    // Align UTF-16LE code units to an even file offset.
+    if ((payload.size() & 1) != 0) payload.append('\0');
+    const QString utf16 = QStringLiteral("UTF16_中文测试");
+    for (QChar ch : utf16) {
+        const ushort unit = ch.unicode();
+        payload.append(static_cast<char>(unit & 0xff));
+        payload.append(static_cast<char>((unit >> 8) & 0xff));
+    }
+    payload.append("\0\0\n");
+
+#ifdef Q_OS_WIN
+    const std::wstring gbkWide = L"GBK_中文测试";
+    const int gbkLength = WideCharToMultiByte(936, 0, gbkWide.data(),
+        static_cast<int>(gbkWide.size()), nullptr, 0, nullptr, nullptr);
+    if (gbkLength <= 0) return 11;
+    QByteArray gbk(gbkLength, '\0');
+    if (WideCharToMultiByte(936, 0, gbkWide.data(), static_cast<int>(gbkWide.size()),
+        gbk.data(), gbkLength, nullptr, nullptr) != gbkLength) return 12;
+    payload.append(gbk);
+    payload.append('\n');
+#endif
+
+    QFile file(source);
+    if (!file.open(QIODevice::WriteOnly) || file.write(payload) != payload.size()) return 13;
+    file.close();
+
+    std::atomic_bool cancel{false};
+    const StringScanResult scan = StringScanner::scanFile(source, database, cancel);
+    if (!scan.error.isEmpty()) {
+        qCritical() << "scanner error:" << scan.error;
+        return 14;
+    }
+
+    const QString connection = QStringLiteral("scanner_smoke_verify");
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        db.setDatabaseName(database);
+        if (!db.open()) return 15;
+        QSqlQuery query(db);
+        if (!query.exec(QStringLiteral("SELECT value,encoding FROM scan_results"))) return 16;
+        QSet<QString> found;
+        while (query.next()) found.insert(query.value(0).toString() + QLatin1Char('|') + query.value(1).toString());
+        if (!found.contains(QStringLiteral("ASCII_TEST_STRING|ASCII"))) return 17;
+        if (!found.contains(QStringLiteral("UTF8_中文测试|UTF-8"))) return 18;
+        if (!found.contains(QStringLiteral("UTF16_中文测试|UTF-16LE"))) return 19;
+#ifdef Q_OS_WIN
+        if (!found.contains(QStringLiteral("GBK_中文测试|GBK"))) return 20;
+#endif
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(connection);
+    qInfo() << "String scanner smoke test passed; inserted rows:" << scan.count;
+    return 0;
+}
