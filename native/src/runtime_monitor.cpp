@@ -151,6 +151,11 @@ void RuntimeMonitor::refreshProcessTree() {
     }
     CloseHandle(snapshot);
 
+    QSet<quint32> alive;
+    for (const auto &process : processes) alive.insert(process.th32ProcessID);
+    for (auto it = trackedPids_.begin(); it != trackedPids_.end();) {
+        if (!alive.contains(*it)) it = trackedPids_.erase(it); else ++it;
+    }
     bool changed = true;
     while (changed) {
         changed = false;
@@ -227,6 +232,10 @@ void RuntimeMonitor::run() {
     emit monitorStatus(QStringLiteral("进程树跟踪已启动；Sysmon 事件采集正在初始化。"));
     while (!stopRequested_.load()) {
         refreshProcessTree();
+        if (trackedPids_.isEmpty()) {
+            emit processTreeFinished();
+            break;
+        }
         pollSysmon();
         for (int i = 0; i < 10 && !stopRequested_.load(); ++i)
             QThread::msleep(150);
