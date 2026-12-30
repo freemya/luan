@@ -301,11 +301,11 @@ void RuntimeMonitor::run() {
     emit monitorStatus(QStringLiteral("进程树跟踪已启动；Sysmon 事件采集正在初始化。"));
     while (!stopRequested_.load()) {
         refreshProcessTree();
+        pollSysmon();
         if (livePids_.isEmpty()) {
             emit processTreeFinished();
             break;
         }
-        pollSysmon();
         for (int i = 0; i < 10 && !stopRequested_.load(); ++i)
             QThread::msleep(150);
     }
