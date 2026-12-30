@@ -307,9 +307,80 @@ void refreshSubtitle(){
     QSettings settings;subtitle->setOpacity(settings.value("subtitle/opacity",90).toInt()/100.0);
     subtitle->setSubtitle(lastOriginal,lastTranslated,showOriginalCheck&&showOriginalCheck->isChecked());
  }
-void logRuntimeEvent(const QString &details){const QString conn="runtime_ui_"+QString::number((quintptr)QThread::currentThreadId());QSqlDatabase db;if(!openDb(db,dbPath(runtimeDir()),conn))return;QSqlQuery q(db);q.prepare("INSERT INTO runtime_events(time,process,details,pid,kind) VALUES(?,?,?,?,?)");q.addBindValue(QDateTime::currentDateTime().toString(Qt::ISODate));q.addBindValue(gameProcess.program().isEmpty()?QString("Luan"):QFileInfo(gameProcess.program()).fileName());q.addBindValue(details);q.addBindValue(activeGamePid);q.addBindValue("生命周期");q.exec();db.close();db=QSqlDatabase();QSqlDatabase::removeDatabase(conn);}
- void flushRuntimeEvents(){if(pendingRuntimeEvents.isEmpty())return;const QString conn="runtime_batch_"+QString::number((quintptr)QThread::currentThreadId());QSqlDatabase db;if(!openDb(db,dbPath(runtimeDir()),conn))return;QSqlQuery begin(db);begin.exec("BEGIN IMMEDIATE");QSqlQuery q(db);q.prepare("INSERT OR IGNORE INTO runtime_events(time,process,details,pid,kind) VALUES(?,?,?,?,?)");int written=0;while(!pendingRuntimeEvents.isEmpty()&&written<500){const RuntimeEvent e=pendingRuntimeEvents.dequeue();q.addBindValue(e.time.toString(Qt::ISODateWithMs));q.addBindValue(QString("PID %1").arg(e.pid));q.addBindValue(QString("[%1] %2").arg(e.kind,e.detail));q.addBindValue(e.pid);q.addBindValue(e.kind);if(q.exec())++written;q.finish();}QSqlQuery commit(db);commit.exec("COMMIT");db.close();db=QSqlDatabase();QSqlDatabase::removeDatabase(conn);if(runtimeInfo)runtimeInfo->setText(QString("已写入运行事件 · 最近批次 %1 条").arg(written));}
- void launchSelectedGame(){if(gameProcess.state()!=QProcess::NotRunning||runtimeMonitor.isRunning()){QMessageBox::information(this,"游戏正在运行","当前游戏进程或其子进程仍在运行，请先结束当前游戏进程树。");return;}const QString path=gamePath->text().trimmed();QFileInfo fi(path);if(path.isEmpty()||!fi.exists()||!fi.isFile()||fi.suffix().compare("exe",Qt::CaseInsensitive)!=0){QMessageBox::warning(this,"无法启动","请先浏览选择一个存在的 Windows EXE 程序。",QMessageBox::Ok);return;}gameProcess.setProgram(fi.absoluteFilePath());gameProcess.setWorkingDirectory(fi.absolutePath());gameProcess.setArguments(QProcess::splitCommand(gameArgs->text()));gameProcess.start();if(!gameProcess.waitForStarted(5000)){gameProcessInfo->setText("启动失败："+gameProcess.errorString());QMessageBox::warning(this,"启动失败",gameProcess.errorString(),QMessageBox::Ok);return;}activeGamePid=gameProcess.processId();launchGameBtn->setEnabled(false);stopGameBtn->setEnabled(true);gameProcessInfo->setText(QString("运行中 · PID %1 · %2").arg(activeGamePid).arg(fi.fileName()));status->setText("● 游戏运行中");logRuntimeEvent(QString("由 Luan 启动游戏，PID=%1，路径=%2").arg(gameProcess.processId()).arg(fi.absoluteFilePath()));runtimeMonitor.startForProcess(static_cast<quint32>(activeGamePid));if(runtimeInfo)runtimeInfo->setText("正在监控游戏进程树；文件、注册表和网络事件依赖 Sysmon 配置。");}
+void logRuntimeEvent(const QString &details) {
+    const QString connection = "runtime_ui_" + QString::number(reinterpret_cast<quintptr>(QThread::currentThreadId()));
+    QSqlDatabase db;
+    if (!openDb(db, dbPath(runtimeDir()), connection)) {
+        db = QSqlDatabase();
+        QSqlDatabase::removeDatabase(connection);
+        return;
+    }
+    {
+        QSqlQuery query(db);
+        query.prepare("INSERT INTO runtime_events(time,process,details,pid,kind) VALUES(?,?,?,?,?)");
+        query.addBindValue(QDateTime::currentDateTime().toString(Qt::ISODate));
+        query.addBindValue(gameProcess.program().isEmpty() ? QString("Luan") : QFileInfo(gameProcess.program()).fileName());
+        query.addBindValue(details);
+        query.addBindValue(activeGamePid);
+        query.addBindValue("生命周期");
+        query.exec();
+    }
+    db.close();
+    db = QSqlDatabase();
+    QSqlDatabase::removeDatabase(connection);
+}
+void flushRuntimeEvents() {
+    if (pendingRuntimeEvents.isEmpty()) return;
+    const QString connection = "runtime_batch_" + QString::number(reinterpret_cast<quintptr>(QThread::currentThreadId()));
+    QSqlDatabase db;
+    if (!openDb(db, dbPath(runtimeDir()), connection)) {
+        db = QSqlDatabase();
+        QSqlDatabase::removeDatabase(connection);
+        return;
+    }
+    int written = 0;
+    QQueue<RuntimeEvent> failed;
+    {
+        QSqlQuery begin(db);
+        if (!begin.exec("BEGIN IMMEDIATE")) {
+            db.close();
+            db = QSqlDatabase();
+            QSqlDatabase::removeDatabase(connection);
+            return;
+        }
+        QSqlQuery query(db);
+        if (!query.prepare("INSERT INTO runtime_events(time,process,details,pid,kind) VALUES(?,?,?,?,?)")) {
+            QSqlQuery rollback(db);
+            rollback.exec("ROLLBACK");
+            db.close();
+            db = QSqlDatabase();
+            QSqlDatabase::removeDatabase(connection);
+            return;
+        }
+        int processed = 0;
+        while (!pendingRuntimeEvents.isEmpty() && processed < 500) {
+            const RuntimeEvent event = pendingRuntimeEvents.dequeue();
+            query.addBindValue(event.time.toString(Qt::ISODateWithMs));
+            query.addBindValue(QString("PID %1").arg(event.pid));
+            query.addBindValue(QString("[%1] %2").arg(event.kind, event.detail));
+            query.addBindValue(event.pid);
+            query.addBindValue(event.kind);
+            if (query.exec()) ++written;
+            else failed.enqueue(event);
+            query.finish();
+            ++processed;
+        }
+        QSqlQuery commit(db);
+        commit.exec("COMMIT");
+    }
+    while (!failed.isEmpty()) pendingRuntimeEvents.prepend(failed.takeLast());
+    db.close();
+    db = QSqlDatabase();
+    QSqlDatabase::removeDatabase(connection);
+    if (runtimeInfo && written > 0)
+        runtimeInfo->setText(QString("已写入运行事件 · 最近批次 %1 条").arg(written));
+}
+void launchSelectedGame(){if(gameProcess.state()!=QProcess::NotRunning||runtimeMonitor.isRunning()){QMessageBox::information(this,"游戏正在运行","当前游戏进程或其子进程仍在运行，请先结束当前游戏进程树。");return;}const QString path=gamePath->text().trimmed();QFileInfo fi(path);if(path.isEmpty()||!fi.exists()||!fi.isFile()||fi.suffix().compare("exe",Qt::CaseInsensitive)!=0){QMessageBox::warning(this,"无法启动","请先浏览选择一个存在的 Windows EXE 程序。",QMessageBox::Ok);return;}gameProcess.setProgram(fi.absoluteFilePath());gameProcess.setWorkingDirectory(fi.absolutePath());gameProcess.setArguments(QProcess::splitCommand(gameArgs->text()));gameProcess.start();if(!gameProcess.waitForStarted(5000)){gameProcessInfo->setText("启动失败："+gameProcess.errorString());QMessageBox::warning(this,"启动失败",gameProcess.errorString(),QMessageBox::Ok);return;}activeGamePid=gameProcess.processId();launchGameBtn->setEnabled(false);stopGameBtn->setEnabled(true);gameProcessInfo->setText(QString("运行中 · PID %1 · %2").arg(activeGamePid).arg(fi.fileName()));status->setText("● 游戏运行中");logRuntimeEvent(QString("由 Luan 启动游戏，PID=%1，路径=%2").arg(gameProcess.processId()).arg(fi.absoluteFilePath()));runtimeMonitor.startForProcess(static_cast<quint32>(activeGamePid));if(runtimeInfo)runtimeInfo->setText("正在监控游戏进程树；文件、注册表和网络事件依赖 Sysmon 配置。");}
 
  void buildScan(){auto*w=makePage("字符串扫描","扫描结果直接写入本地 SQLite；界面只按页读取，不会一次性加载全部结果。");auto*p=new QFrame;p->setObjectName("panel");auto*pl=new QVBoxLayout(p);auto*r=new QHBoxLayout;filePath=new QLineEdit;filePath->setPlaceholderText("选择 EXE 或 DLL 文件…");auto*browse=new QPushButton("浏览文件");browse->setObjectName("secondary");connect(browse,&QPushButton::clicked,this,[this]{auto p=QFileDialog::getOpenFileName(this,"选择文件",QString(),"可执行文件 (*.exe *.dll);;所有文件 (*.*)");if(!p.isEmpty())filePath->setText(p);});scanBtn=new QPushButton("开始扫描");scanBtn->setObjectName("primary");connect(scanBtn,&QPushButton::clicked,this,[this]{startScan();});cancelScanBtn=new QPushButton("取消扫描");cancelScanBtn->setObjectName("secondary");cancelScanBtn->setEnabled(false);connect(cancelScanBtn,&QPushButton::clicked,this,[this]{if(scanCancel)scanCancel->store(true);cancelScanBtn->setEnabled(false);status->setText("正在取消扫描…");});r->addWidget(filePath,1);r->addWidget(browse);r->addWidget(scanBtn);r->addWidget(cancelScanBtn);pl->addLayout(r);auto*folderRow=new QHBoxLayout;fileLabel=new QLabel("数据目录："+stringsDir());fileLabel->setObjectName("muted");auto*open=new QPushButton("打开目录");open->setObjectName("secondary");connect(open,&QPushButton::clicked,this,[this]{openFolder(stringsDir());});folderRow->addWidget(fileLabel,1);folderRow->addWidget(open);pl->addLayout(folderRow);progress=new QProgressBar;progress->setRange(0,0);progress->hide();pl->addWidget(progress);auto*searchRow=new QHBoxLayout;stringSearch=new QLineEdit;stringSearch->setPlaceholderText("输入要搜索的字符串…");auto*search=new QPushButton("搜索");search->setObjectName("secondary");connect(search,&QPushButton::clicked,this,[this]{stringPage=0;loadStrings();});connect(stringSearch,&QLineEdit::returnPressed,this,[this]{stringPage=0;loadStrings();});searchRow->addWidget(stringSearch,1);searchRow->addWidget(search);pl->addLayout(searchRow);stringsTable=new QTableWidget(0,2);stringsTable->setHorizontalHeaderLabels({"页内序号","识别到的字符串"});stringsTable->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);stringsTable->horizontalHeader()->setSectionResizeMode(0,QHeaderView::ResizeToContents);stringsTable->setAlternatingRowColors(true);stringsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);stringsTable->setSelectionBehavior(QAbstractItemView::SelectRows);auto*nav=new QHBoxLayout;stringInfo=new QLabel("尚无查询");stringInfo->setObjectName("muted");stringPrev=new QPushButton("上一页");stringNext=new QPushButton("下一页");for(auto*x:{stringPrev,stringNext})x->setObjectName("secondary");connect(stringPrev,&QPushButton::clicked,this,[this]{if(stringPage>0){--stringPage;loadStrings();}});connect(stringNext,&QPushButton::clicked,this,[this]{++stringPage;loadStrings();});nav->addWidget(stringInfo,1);nav->addWidget(stringPrev);nav->addWidget(stringNext);pl->addWidget(stringsTable,1);pl->addLayout(nav);qobject_cast<QVBoxLayout*>(w->layout())->addWidget(p,1);pages->addWidget(w);}
  void buildRuntime(){auto*w=makePage("运行行为","运行事件使用独立数据库；搜索和分页不会把全部历史记录载入内存。");auto*p=new QFrame;p->setObjectName("panel");auto*l=new QVBoxLayout(p);auto*row=new QHBoxLayout;auto*dir=new QLabel("数据目录："+runtimeDir());dir->setObjectName("muted");auto*open=new QPushButton("打开目录");open->setObjectName("secondary");connect(open,&QPushButton::clicked,this,[this]{openFolder(runtimeDir());});exportRuntimeBtn=new QPushButton("导出 CSV");exportRuntimeBtn->setObjectName("secondary");connect(exportRuntimeBtn,&QPushButton::clicked,this,[this]{const QString output=QFileDialog::getSaveFileName(this,"导出运行事件",QDir::homePath()+"/Luan-runtime-events.csv","CSV 文件 (*.csv)");if(output.isEmpty())return;exportRuntimeBtn->setEnabled(false);runtimeInfo->setText("正在导出运行事件…");const QString db=dbPath(runtimeDir());exportWatcher.setFuture(QtConcurrent::run([db,output]{return exportRuntimeCsv(db,output);}));});row->addWidget(dir,1);row->addWidget(open);row->addWidget(exportRuntimeBtn);l->addLayout(row);runtimeSearch=new QLineEdit;runtimeSearch->setPlaceholderText("搜索进程、路径或事件内容…");auto*sr=new QPushButton("搜索");sr->setObjectName("secondary");connect(sr,&QPushButton::clicked,this,[this]{runtimePage=0;loadRuntime();});connect(runtimeSearch,&QLineEdit::returnPressed,this,[this]{runtimePage=0;loadRuntime();});auto*searchRow=new QHBoxLayout;searchRow->addWidget(runtimeSearch,1);searchRow->addWidget(sr);l->addLayout(searchRow);runtimeTable=new QTableWidget(0,1);runtimeTable->setHorizontalHeaderLabels({"事件内容"});runtimeTable->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);runtimeTable->setAlternatingRowColors(true);runtimeTable->setEditTriggers(QAbstractItemView::NoEditTriggers);runtimeInfo=new QLabel("运行行为监控引擎尚未移植；数据库和分页搜索入口已准备好。");runtimeInfo->setObjectName("muted");auto*nav=new QHBoxLayout;runtimePrev=new QPushButton("上一页");runtimeNext=new QPushButton("下一页");for(auto*x:{runtimePrev,runtimeNext})x->setObjectName("secondary");connect(runtimePrev,&QPushButton::clicked,this,[this]{if(runtimePage>0){--runtimePage;loadRuntime();}});connect(runtimeNext,&QPushButton::clicked,this,[this]{++runtimePage;loadRuntime();});nav->addWidget(runtimeInfo,1);nav->addWidget(runtimePrev);nav->addWidget(runtimeNext);l->addWidget(runtimeTable,1);l->addLayout(nav);qobject_cast<QVBoxLayout*>(w->layout())->addWidget(p,1);pages->addWidget(w);}
