@@ -2,8 +2,10 @@
 
 #include <QWidget>
 #include <QString>
+#include <QPoint>
 
 class QLabel;
+class QMouseEvent;
 
 class SubtitleOverlay final : public QWidget {
     Q_OBJECT
@@ -13,7 +15,16 @@ public:
     void setOpacity(qreal opacity);
     void setFontSize(int points);
 
+protected:
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+
 private:
     QLabel *label_ = nullptr;
     qreal opacity_ = 0.90;
+    int fontSize_ = 19;
+    QPoint dragOffset_;
+    bool dragging_ = false;
+    bool userPositioned_ = false;
 };
