@@ -27,6 +27,7 @@
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QSqlError>
+#include <QThread>
 #include <QVariant>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -88,16 +89,16 @@ ScanResult scanFile(QString path) {
     QSqlDatabase db;
     if(!openDb(db,dbPath(stringsDir()),conn)){out.error="无法打开字符串数据库";return out;}
     QSqlQuery q(db);
-    if(!q.exec("BEGIN IMMEDIATE")){out.error=q.lastError().text();db.close();QSqlDatabase::removeDatabase(conn);return out;}
+    if(!q.exec("BEGIN IMMEDIATE")){out.error=q.lastError().text();db.close();db=QSqlDatabase();QSqlDatabase::removeDatabase(conn);return out;}
     QSqlQuery ins(db); ins.prepare("INSERT INTO scan_results(source,value) VALUES(?,?)");
     std::ifstream f(path.toStdString(),std::ios::binary);
     if(!f){out.error="无法打开所选文件";q.exec("ROLLBACK");db.close();QSqlDatabase::removeDatabase(conn);return out;}
     constexpr size_t chunk=1024*1024; std::vector<char> buf(chunk); std::string run;
-    auto flush=[&](){if(run.size()>=4){ins.addBindValue(QFileInfo(path).fileName());ins.addBindValue(QString::fromLatin1(run.data(),(qsizetype)run.size()));if(ins.exec())++out.count;ins.finish();}run.clear();};
+    auto flush=[&](){if(run.size()>=4){ins.bindValue(0,QFileInfo(path).fileName());ins.bindValue(1,QString::fromLatin1(run.data(),(qsizetype)run.size()));if(ins.exec())++out.count;ins.finish();}run.clear();};
     while(f){f.read(buf.data(),(std::streamsize)buf.size());size_t n=(size_t)f.gcount();if(!n)break;
         for(size_t i=0;i<n;i++){unsigned char c=(unsigned char)buf[i];if(c>=32&&c<=126){if(run.size()<8192)run.push_back((char)c);}else flush();}
     }
-    flush(); q.exec("COMMIT"); db.close(); QSqlDatabase::removeDatabase(conn); return out;
+    flush(); q.exec("COMMIT"); db.close(); db=QSqlDatabase(); QSqlDatabase::removeDatabase(conn); return out;
 }
 struct PageResult { QStringList rows; qint64 total=0; QString error; };
 PageResult loadPage(QString path, QString tableName, QString keyword, int page) {
