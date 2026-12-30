@@ -3,10 +3,12 @@
 #include "runtime_event.h"
 
 #include <QQueue>
+#include <QList>
 #include <QStringList>
 
 struct PageResult {
     QStringList rows;
+    QList<QStringList> cells;
     qint64 total = 0;
     QString error;
 };
