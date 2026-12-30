@@ -21,7 +21,7 @@ SubtitleOverlay::SubtitleOverlay(QWidget *parent) : QWidget(parent) {
     QSettings settings;
     fontSize_ = settings.value("subtitle/fontSize", 19).toInt();
     const QPoint savedPosition = settings.value("subtitle/position").toPoint();
-    userPositioned_ = savedPosition.isValid();
+    userPositioned_ = settings.contains("subtitle/position");
     if (userPositioned_) move(savedPosition);
     QFont font(QStringLiteral("Microsoft YaHei UI"), fontSize_, QFont::DemiBold);
     label_->setFont(font);
