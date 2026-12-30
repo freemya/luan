@@ -186,7 +186,9 @@ void RuntimeMonitor::pollSysmon() {
     QVector<ParsedEvent> batch;
     EVT_HANDLE handles[64]{};
     DWORD returned = 0;
-    while (!stopRequested_.load()) {
+    DWORD fetched = 0;
+    constexpr DWORD kMaxEventsPerPoll = 512;
+    while (!stopRequested_.load() && fetched < kMaxEventsPerPoll) {
         if (!EvtNext(query, 64, handles, 0, 0, &returned)) {
             const DWORD error = GetLastError();
             if (error != ERROR_NO_MORE_ITEMS && error != ERROR_TIMEOUT) {
@@ -194,6 +196,7 @@ void RuntimeMonitor::pollSysmon() {
             }
             break;
         }
+        fetched += returned;
         for (DWORD i = 0; i < returned; ++i) {
             QString xml;
             if (renderEventXml(handles[i], xml)) {
