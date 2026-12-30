@@ -1,6 +1,10 @@
-# Luan Runtime Inspector — Native Qt edition
+# Luan — Game Translator (Native Qt edition)
 
-A native Windows x64 desktop application built with C++17 and Qt 6 Widgets. No Python runtime is required.
+A native Windows x64 C++17 / Qt 6 desktop application. No Python runtime is required.
+
+## App identity
+
+The executable embeds the custom Luan translation icon for Explorer. Qt uses the same icon for the application window and taskbar, and a stable Windows AppUserModelID keeps taskbar grouping consistent.
 
 ## Build
 
@@ -11,17 +15,20 @@ cmake -S native -B build-native -A x64
 cmake --build build-native --config Release
 ```
 
-## Portable package
+The CI workflow materializes the icon asset and uses `windeployqt` to assemble the EXE with required Qt DLLs and platform plugins. Keep the deployed DLLs, plugin folders, and `luan.ico` beside the EXE.
 
-The GitHub Actions workflow installs Qt 6.8.3 and uses `windeployqt` to assemble the EXE with the Qt DLLs and platform plugins required at runtime. Keep the deployed DLLs and plugin folders alongside the EXE.
+## Product direction
 
-## Current migration status
+Luan's primary purpose is game-screen translation: select a screen region, OCR source text, translate it into Simplified Chinese, and display a floating subtitle. File string scanning is a secondary utility.
 
-- [x] Qt 6 dark desktop shell with navigation and dashboard
+## Current native migration status
+
+- [x] Translation-first dark Qt desktop shell and navigation
+- [x] Custom Windows EXE icon and matching window/taskbar identity
 - [x] EXE/DLL selection and background ASCII string scan
-- [ ] UTF-8 / UTF-16LE / GBK decoding and SQLite-backed result paging
-- [ ] Process launch and runtime behavior monitoring
-- [ ] Sysmon event integration
-- [ ] Game-region OCR and online translation
+- [ ] Port game-region selection and OCR engine
+- [ ] Port translation provider and floating subtitle overlay
+- [ ] UTF-8 / UTF-16LE / GBK scanning and SQLite-backed paging
+- [ ] Runtime behavior monitoring and Sysmon integration
 
-The Qt UI is a native migration baseline; the remaining modules are not yet feature-complete. Existing Python branches remain available as fallback.
+Important: the translation page currently communicates the intended workflow but is not operational in this C++ build. The existing Python branch retains the working OCR/translation implementation.
