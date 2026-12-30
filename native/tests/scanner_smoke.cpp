@@ -1,7 +1,6 @@
 #include "string_scanner.h"
 #include "translation_provider.h"
 #include "runtime_store.h"
-#include "runtime_monitor.h"
 #include <QUrlQuery>
 
 #include <QCoreApplication>
