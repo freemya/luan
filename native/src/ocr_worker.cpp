@@ -2,6 +2,8 @@
 
 #include <QDir>
 #include <QTemporaryFile>
+#include <string>
+#include <exception>
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Globalization.h>
