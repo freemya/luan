@@ -118,6 +118,7 @@ StringScanResult StringScanner::scanFile(const QString &sourcePath,
         qint64 byteRunStart = 0;
         std::u16string wideRun;
         qint64 wideRunStart = 0;
+        bool wideRunHasAscii = false;
         auto flushByte = [&]() {
             if (byteRun.size() >= 4) {
                 const bool ascii = std::all_of(byteRun.begin(), byteRun.end(),
@@ -146,6 +147,7 @@ StringScanResult StringScanner::scanFile(const QString &sourcePath,
                 save(decoded, wideRunStart, QStringLiteral("UTF-16LE"));
             }
             wideRun.clear();
+            wideRunHasAscii = false;
         };
 
         QElapsedTimer progressClock;
@@ -185,10 +187,13 @@ StringScanResult StringScanner::scanFile(const QString &sourcePath,
                     static_cast<unsigned char>(buffer.at(static_cast<qsizetype>(i))) |
                     (static_cast<quint16>(static_cast<unsigned char>(buffer.at(static_cast<qsizetype>(i + 1)))) << 8));
                 const QChar ch(code);
+                const bool asciiUnit = code >= 0x20 && code <= 0x7e;
+                if (asciiUnit && !wideRun.empty() && !wideRunHasAscii) flushWide();
                 if (ch.isPrint() || ch.isSpace()) {
                     if (wideRun.size() >= 65536) flushWide();
                     if (wideRun.empty()) wideRunStart = chunkStart + i;
                     wideRun.push_back(static_cast<char16_t>(code));
+                    if (asciiUnit) wideRunHasAscii = true;
                 } else {
                     flushWide();
                 }
