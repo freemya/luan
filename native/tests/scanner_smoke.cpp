@@ -1,6 +1,7 @@
 #include "string_scanner.h"
 #include "translation_provider.h"
 #include "runtime_store.h"
+#include "sysmon_event_parser.h"
 #include <QUrlQuery>
 #include <QSslSocket>
 
@@ -107,6 +108,28 @@ int main(int argc, char **argv) {
     if (translated != QStringLiteral("你好") || !providerError.isEmpty()) {
         qCritical() << "Translation provider JSON parsing failed:" << providerError;
         return 22;
+    }
+    const QString sysmonXml = QString::fromUtf8(R"xml(
+<Event>
+  <System>
+    <EventID>3</EventID>
+    <EventRecordID>77</EventRecordID>
+    <TimeCreated SystemTime="2026-12-30T12:34:56.789Z"/>
+  </System>
+  <EventData>
+    <Data Name="ProcessId">0x10E1</Data>
+    <Data Name="Image">C:\Games\sample-game.exe</Data>
+    <Data Name="DestinationIp">203.0.113.5</Data>
+    <Data Name="DestinationPort">443</Data>
+    <Data Name="Protocol">tcp</Data>
+  </EventData>
+</Event>)xml");
+    const ParsedSysmonEvent parsedSysmon = SysmonEventParser::parse(sysmonXml);
+    if (parsedSysmon.eventId != 3 || parsedSysmon.recordId != 77 || parsedSysmon.pid != 4321 ||
+        !parsedSysmon.time.isValid() || SysmonEventParser::kind(parsedSysmon.eventId) != QStringLiteral("网络连接") ||
+        !SysmonEventParser::detail(parsedSysmon).contains(QStringLiteral("203.0.113.5"))) {
+        qCritical() << "Sysmon XML parser smoke test failed";
+        return 31;
     }
     RuntimeEvent event;
     event.time = QDateTime::currentDateTimeUtc();
