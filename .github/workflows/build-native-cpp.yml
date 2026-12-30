@@ -31,6 +31,20 @@ jobs:
         run: cmake -S native -B build-native -A x64
       - name: Build native Qt executable
         run: cmake --build build-native --config Release --parallel
+      - name: Prepare standalone EXE update
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist/exe-update" | Out-Null
+          Copy-Item "build-native/Release/LuanRuntimeInspector.exe" "dist/exe-update/LuanRuntimeInspector.exe"
+          $exe = Get-Item "dist/exe-update/LuanRuntimeInspector.exe"
+          Write-Host ("Standalone EXE update: {0:N0} bytes" -f $exe.Length)
+      - name: Upload standalone EXE update
+        uses: actions/upload-artifact@v4
+        with:
+          name: LuanGameTranslator-Qt6-Windows-x64-EXE
+          path: dist/exe-update/LuanRuntimeInspector.exe
+          if-no-files-found: error
+          retention-days: 30
       - name: Assemble portable package
         shell: pwsh
         run: |
@@ -38,11 +52,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Copy-Item "build-native/Release/LuanRuntimeInspector.exe" $out
           Copy-Item "native/resources/luan.ico" $out
-          windeployqt --release --no-translations --compiler-runtime --sql=sqlite "$out/LuanRuntimeInspector.exe"
+          windeployqt --release --no-translations --compiler-runtime --sql sqlite "$out/LuanRuntimeInspector.exe"
           $exe = Get-Item "$out/LuanRuntimeInspector.exe"
           Write-Host ("EXE: {0:N0} bytes" -f $exe.Length)
           if (!(Test-Path "$out/platforms/qwindows.dll")) { throw "Qt Windows platform plugin missing" }
           if (!(Test-Path "$out/Qt6Widgets.dll")) { throw "Qt Widgets runtime missing" }
+          if (!(Test-Path "$out/sqldrivers/qsqlite.dll")) { throw "Qt SQLite driver missing" }
       - name: Upload full Windows package
         uses: actions/upload-artifact@v4
         with:
