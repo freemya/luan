@@ -1,4 +1,4 @@
-name: Build Native C++ Windows EXE
+name: Build Native Qt Windows Package
 on:
   push:
     branches: [feature/native-cpp-rewrite]
@@ -10,23 +10,37 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+      - name: Install Qt 6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: ''
+          cache: true
       - name: Configure x64 Release
         run: cmake -S native -B build-native -A x64
-      - name: Build native executable
+      - name: Build native Qt executable
         run: cmake --build build-native --config Release --parallel
-      - name: Verify executable
+      - name: Assemble portable package
         shell: pwsh
         run: |
-          $exe = Get-Item "build-native/Release/LuanRuntimeInspector.exe"
-          Write-Host ("Native EXE: {0:N0} bytes ({1:N2} MiB)" -f $exe.Length, ($exe.Length / 1MB))
-          if ($exe.Length -gt 10MB) { Write-Warning "EXE is larger than the initial 10 MiB target." }
-      - name: Upload standalone EXE
+          $out = "dist/LuanRuntimeInspector"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item "build-native/Release/LuanRuntimeInspector.exe" $out
+          windeployqt --release --no-translations --compiler-runtime "$out/LuanRuntimeInspector.exe"
+          $exe = Get-Item "$out/LuanRuntimeInspector.exe"
+          Write-Host ("EXE: {0:N0} bytes" -f $exe.Length)
+          if (!(Test-Path "$out/platforms/qwindows.dll")) { throw "Qt Windows platform plugin missing" }
+          if (!(Test-Path "$out/Qt6Widgets.dll")) { throw "Qt Widgets runtime missing" }
+      - name: Upload full Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: LuanRuntimeInspector-Native-Cpp-Windows-x64
-          path: build-native/Release/LuanRuntimeInspector.exe
+          name: LuanRuntimeInspector-Qt6-Windows-x64-Full
+          path: dist/LuanRuntimeInspector/
           if-no-files-found: error
           retention-days: 30
