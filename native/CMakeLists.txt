@@ -11,7 +11,7 @@ if(MSVC)
   target_compile_options(LuanRuntimeInspector PRIVATE /W4 /O2 /utf-8 /EHsc)
 endif()
 
-add_executable(LuanScannerSmoke tests/scanner_smoke.cpp src/string_scanner.cpp src/string_scanner.h src/translation_provider.cpp src/translation_provider.h src/runtime_store.cpp src/runtime_store.h src/runtime_monitor.cpp src/runtime_monitor.h)
+add_executable(LuanScannerSmoke tests/scanner_smoke.cpp src/string_scanner.cpp src/string_scanner.h src/translation_provider.cpp src/translation_provider.h src/runtime_store.cpp src/runtime_store.h src/runtime_event.h)
 target_include_directories(LuanScannerSmoke PRIVATE src)
 target_link_libraries(LuanScannerSmoke PRIVATE Qt6::Core Qt6::Sql Qt6::Network)
 if(MSVC)
