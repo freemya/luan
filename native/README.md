@@ -1,40 +1,40 @@
 # Luan — Game Translator (Native Qt edition)
 
-A native Windows x64 C++17 / Qt 6 desktop application. No Python runtime is required.
-
-## App identity
-
-The executable embeds the custom Luan translation icon for Explorer. Qt uses the same icon for the application window and taskbar, and a stable Windows AppUserModelID keeps taskbar grouping consistent.
+Native Windows x64 desktop application written in C++17 and Qt 6. No Python runtime is required by the native executable.
 
 ## Build
 
-Requires Visual Studio 2022 (MSVC x64), CMake 3.21+, and Qt 6.8 Widgets + Concurrent.
+Requires Visual Studio 2022 (MSVC x64), CMake 3.21+, and Qt 6.8 with Widgets, Concurrent, and SQL modules.
 
 ```powershell
 cmake -S native -B build-native -A x64
 cmake --build build-native --config Release
 ```
 
-The CI workflow materializes the icon asset and uses `windeployqt` to assemble the EXE with required Qt DLLs and platform plugins. Keep the deployed DLLs, plugin folders, and `luan.ico` beside the EXE.
+The Windows CI workflow builds the application, runs the native string-scanner smoke test, and creates three artifacts: full portable package, EXE-only update, and dependencies-only update.
 
-## Product direction
+## Implemented in the native branch
 
-Luan's primary purpose is game-screen translation: select a screen region, OCR source text, translate it into Simplified Chinese, and display a floating subtitle. File string scanning is a secondary utility.
+- Dark Qt6 desktop shell with persistent game executable path and launch arguments.
+- Game launch, stop, PID display, and currently live descendant-process tracking.
+- Process-tree termination when Stop is requested.
+- Sysmon Operational channel reader for process creation, network connections, file creation/deletion, and selected registry events.
+- Structured SQLite runtime history with timestamp, PID, event kind, process label, details, keyword search, and paging.
+- Incremental EXE/DLL string scanning for ASCII, UTF-8, UTF-16LE, and GBK.
+- Scanner byte offsets, source path, encoding labels, SQLite deduplication, progress reporting, and cancellation.
+- Independent string and runtime databases under `%LOCALAPPDATA%\Freemya\Luan`.
 
-## Current native migration status
+## Runtime monitoring scope and requirements
 
-- [x] Translation-first dark Qt desktop shell and navigation
-- [x] Custom Windows EXE icon and matching window/taskbar identity
-- [x] EXE/DLL selection and background ASCII string scan
-- [ ] Port game-region selection and OCR engine
-- [ ] Port translation provider and floating subtitle overlay
-- [x] SQLite-backed string-result storage, keyword search, and 200-row paging\n- [x] Separate string/runtime data folders with open-folder actions\n- [ ] UTF-8 / UTF-16LE / GBK scanning
-- [ ] Runtime behavior monitoring and Sysmon integration
+The monitor starts automatically when Luan launches a game. It tracks the root process and currently live descendants, then polls the Windows Sysmon Operational channel for relevant records. Sysmon must be installed and configured to emit the event classes you want to observe. If the channel is missing or inaccessible, Luan reports that condition and does not fabricate events.
 
-Important: the translation page currently communicates the intended workflow but is not operational in this C++ build. The existing Python implementation retains the working OCR/translation implementation.
+This implementation is a Sysmon event-log consumer, not a kernel driver. It does not provide complete file read/write auditing or registry-read auditing. Sysmon event coverage depends on the installed Sysmon configuration. Direct kernel ETW collection and more complete audit coverage remain future work.
 
-## Runtime monitoring scope
+## Not yet ported to the native C++ application
 
-When Luan starts a game, it tracks the root process and currently live descendants. It polls the Windows Sysmon Operational channel for relevant events and stores matching events in SQLite. To receive file, registry, and network events, Sysmon must be installed and configured to emit those event classes. If the channel is unavailable, Luan reports that state; it does not fabricate events. The collector is not a kernel driver and does not provide complete file read/write or registry-read auditing. The monitor can terminate the currently observed game process tree when Stop is requested.
+- User-selectable screen rectangle and OCR engine.
+- Translation provider abstraction and online/offline translation.
+- Transparent always-on-top subtitle overlay.
+- Dedicated settings page and full subtitle/OCR configuration.
 
-## Local data storage\n\nThe native app stores data under the Windows local application-data directory (`%LOCALAPPDATA%\\Freemya\\Luan`): `Strings\\strings.sqlite` for extracted strings and `Runtime\\runtime.sqlite` for runtime events. String scan results are inserted into SQLite as they are found; the UI queries at most 200 rows per page and applies keyword filters in SQLite. The scanner stores source path, byte offset, encoding, and extracted text, and skips duplicate rows. Runtime events are stored separately with timestamp, PID, event kind, process label, and details; the runtime page searches across those fields and reads one page at a time.
+The existing Python implementation remains in the repository as the reference for the previously working OCR and translation workflow. These features are not claimed to be available in the current native executable until they are ported and tested.
