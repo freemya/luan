@@ -71,17 +71,17 @@ QString SysmonEventParser::detail(const ParsedSysmonEvent &event) {
         QStringLiteral("Image"), QStringLiteral("ParentImage"),
         QStringLiteral("SourceImage"), QStringLiteral("TargetImage"),
         QStringLiteral("SourceProcessId"), QStringLiteral("TargetProcessId"),
-        QStringLiteral("CommandLine"), QStringLiteral("ImageLoaded"),
+        QStringLiteral("CommandLine"), QStringLiteral("ParentCommandLine"), QStringLiteral("ImageLoaded"),
         QStringLiteral("TargetFilename"), QStringLiteral("TargetObject"),
         QStringLiteral("Details"), QStringLiteral("DestinationIp"),
-        QStringLiteral("DestinationPort"), QStringLiteral("QueryName"),
+        QStringLiteral("DestinationPort"), QStringLiteral("DestinationHostname"), QStringLiteral("Initiated"), QStringLiteral("SourceHostname"), QStringLiteral("QueryName"),
         QStringLiteral("QueryResults"), QStringLiteral("SourceIp"),
         QStringLiteral("SourcePort"), QStringLiteral("Protocol"),
         QStringLiteral("EventType"), QStringLiteral("StartAddress"),
         QStringLiteral("GrantedAccess"), QStringLiteral("CallTrace"),
         QStringLiteral("Hashes"), QStringLiteral("Hash"),
         QStringLiteral("CreationUtcTime"), QStringLiteral("PreviousCreationUtcTime"),
-        QStringLiteral("User"), QStringLiteral("ParentProcessId"),
+        QStringLiteral("User"), QStringLiteral("IntegrityLevel"), QStringLiteral("LogonId"), QStringLiteral("LogonGuid"), QStringLiteral("UtcTime"), QStringLiteral("RuleName"), QStringLiteral("RuleNumber"), QStringLiteral("ParentProcessId"),
         QStringLiteral("ProcessGuid"), QStringLiteral("ParentProcessGuid")
     };
     QStringList parts;
