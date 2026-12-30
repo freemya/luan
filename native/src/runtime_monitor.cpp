@@ -125,6 +125,7 @@ void RuntimeMonitor::startForProcess(quint32 rootPid) {
     requestStop();
     wait();
     rootPid_ = rootPid;
+    sessionStartedAt_ = QDateTime::currentDateTimeUtc().addSecs(-5);
     trackedPids_.clear();
     seenRecordIds_.clear();
     lastRecordId_ = 0;
@@ -252,6 +253,7 @@ void RuntimeMonitor::pollSysmon() {
         lastRecordId_ = qMax(lastRecordId_, item.recordId);
         if (item.recordId == 0 || seenRecordIds_.contains(item.recordId)) continue;
         seenRecordIds_.insert(item.recordId);
+        if (item.time.isValid() && item.time.toUTC() < sessionStartedAt_) continue;
 
         if (item.eventId == 1 && item.pid != 0 && isTracked(item.ppid))
             trackedPids_.insert(item.pid);
