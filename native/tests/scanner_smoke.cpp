@@ -134,6 +134,13 @@ int main(int argc, char **argv) {
         qCritical() << "Runtime event paging smoke test failed:" << runtimePage.error;
         return 24;
     }
+    bool processNameFound = false;
+    for (const QString &row : runtimePage.rows)
+        if (row.contains(QStringLiteral("sample-game.exe"))) processNameFound = true;
+    if (!processNameFound) {
+        qCritical() << "Runtime process image name was not persisted";
+        return 30;
+    }
     const QString csvPath = temp.filePath(QStringLiteral("runtime-export.csv"));
     const QString exportError = RuntimeStore::exportCsv(database, csvPath);
     if (!exportError.isEmpty()) {
