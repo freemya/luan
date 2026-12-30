@@ -18,13 +18,14 @@
 namespace {
 constexpr wchar_t kSysmonChannel[] = L"Microsoft-Windows-Sysmon/Operational";
 constexpr wchar_t kQuery[] =
-    L"*[System[(EventID=1 or EventID=3 or EventID=5 or EventID=6 or EventID=7 or EventID=8 or "
-    L"EventID=10 or EventID=11 or EventID=12 or EventID=13 or EventID=14 or EventID=22 or EventID=25 or "
+    L"*[System[(EventID=1 or EventID=2 or EventID=3 or EventID=5 or EventID=6 or EventID=7 or EventID=8 or "
+    L"EventID=10 or EventID=11 or EventID=12 or EventID=13 or EventID=14 or EventID=15 or EventID=22 or EventID=25 or "
     L"EventID=23 or EventID=26)]]";
 
 QString eventKind(quint32 id) {
     switch (id) {
     case 1: return QStringLiteral("进程创建");
+    case 2: return QStringLiteral("文件创建时间修改");
     case 3: return QStringLiteral("网络连接");
     case 5: return QStringLiteral("进程终止");
     case 6: return QStringLiteral("驱动加载");
@@ -35,6 +36,7 @@ QString eventKind(quint32 id) {
     case 12: return QStringLiteral("注册表创建/删除");
     case 13: return QStringLiteral("注册表值修改");
     case 14: return QStringLiteral("注册表重命名");
+    case 15: return QStringLiteral("文件流创建");
     case 22: return QStringLiteral("DNS 查询");
     case 25: return QStringLiteral("进程篡改检测");
     case 23: return QStringLiteral("文件删除归档");
