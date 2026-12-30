@@ -89,6 +89,7 @@ StringScanResult StringScanner::scanFile(const QString &sourcePath,
         if (!hasOffset) setup.exec(QStringLiteral("ALTER TABLE scan_results ADD COLUMN offset INTEGER NOT NULL DEFAULT 0"));
         if (!hasEncoding) setup.exec(QStringLiteral("ALTER TABLE scan_results ADD COLUMN encoding TEXT NOT NULL DEFAULT 'ASCII'"));
         setup.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_scan_value ON scan_results(value)"));
+        setup.exec(QStringLiteral("DELETE FROM scan_results WHERE id NOT IN (SELECT MIN(id) FROM scan_results GROUP BY source,offset,encoding,value)"));
         setup.exec(QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS idx_scan_dedupe ON scan_results(source,offset,encoding,value)"));
 
         QSqlQuery insert(db);
@@ -129,7 +130,7 @@ StringScanResult StringScanner::scanFile(const QString &sourcePath,
                         save(decoded, byteRunStart, QStringLiteral("UTF-8"));
                     } else {
                         decoded = decodeGbk(byteRun);
-                        if (isPrintableText(decoded))
+                        if (!hasReplacement(decoded) && isPrintableText(decoded))
                             save(decoded, byteRunStart, QStringLiteral("GBK"));
                     }
                 }
@@ -167,8 +168,9 @@ StringScanResult StringScanner::scanFile(const QString &sourcePath,
                 const unsigned char c = static_cast<unsigned char>(buffer.at(static_cast<qsizetype>(i)));
                 const qint64 absolute = chunkStart + i;
                 if ((c >= 0x20 && c <= 0x7e) || c >= 0x80) {
+                    if (byteRun.size() >= 65536) flushByte();
                     if (byteRun.empty()) byteRunStart = absolute;
-                    if (byteRun.size() < 65536) byteRun.push_back(static_cast<char>(c));
+                    byteRun.push_back(static_cast<char>(c));
                 } else {
                     flushByte();
                 }
@@ -181,8 +183,9 @@ StringScanResult StringScanner::scanFile(const QString &sourcePath,
                     (static_cast<quint16>(static_cast<unsigned char>(buffer.at(static_cast<qsizetype>(i + 1)))) << 8));
                 const QChar ch(code);
                 if (ch.isPrint() || ch.isSpace()) {
+                    if (wideRun.size() >= 65536) flushWide();
                     if (wideRun.empty()) wideRunStart = chunkStart + i;
-                    if (wideRun.size() < 65536) wideRun.push_back(static_cast<char16_t>(code));
+                    wideRun.push_back(static_cast<char16_t>(code));
                 } else {
                     flushWide();
                 }
