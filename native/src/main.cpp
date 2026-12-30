@@ -339,41 +339,43 @@ void flushRuntimeEvents() {
         return;
     }
     int written = 0;
+    bool transactionStarted = false;
+    bool committed = false;
     QQueue<RuntimeEvent> failed;
+    QQueue<RuntimeEvent> processedEvents;
     {
         QSqlQuery begin(db);
-        if (!begin.exec("BEGIN IMMEDIATE")) {
-            db.close();
-            db = QSqlDatabase();
-            QSqlDatabase::removeDatabase(connection);
-            return;
+        transactionStarted = begin.exec("BEGIN IMMEDIATE");
+        if (transactionStarted) {
+            QSqlQuery query(db);
+            if (query.prepare("INSERT INTO runtime_events(time,process,details,pid,kind) VALUES(?,?,?,?,?)")) {
+                int processed = 0;
+                while (!pendingRuntimeEvents.isEmpty() && processed < 500) {
+                    const RuntimeEvent event = pendingRuntimeEvents.dequeue();
+                    processedEvents.enqueue(event);
+                    query.addBindValue(event.time.toString(Qt::ISODateWithMs));
+                    query.addBindValue(QString("PID %1").arg(event.pid));
+                    query.addBindValue(QString("[%1] %2").arg(event.kind, event.detail));
+                    query.addBindValue(event.pid);
+                    query.addBindValue(event.kind);
+                    if (query.exec()) ++written;
+                    else failed.enqueue(event);
+                    query.finish();
+                    ++processed;
+                }
+                QSqlQuery commit(db);
+                committed = commit.exec("COMMIT");
+            }
         }
-        QSqlQuery query(db);
-        if (!query.prepare("INSERT INTO runtime_events(time,process,details,pid,kind) VALUES(?,?,?,?,?)")) {
-            QSqlQuery rollback(db);
-            rollback.exec("ROLLBACK");
-            db.close();
-            db = QSqlDatabase();
-            QSqlDatabase::removeDatabase(connection);
-            return;
-        }
-        int processed = 0;
-        while (!pendingRuntimeEvents.isEmpty() && processed < 500) {
-            const RuntimeEvent event = pendingRuntimeEvents.dequeue();
-            query.addBindValue(event.time.toString(Qt::ISODateWithMs));
-            query.addBindValue(QString("PID %1").arg(event.pid));
-            query.addBindValue(QString("[%1] %2").arg(event.kind, event.detail));
-            query.addBindValue(event.pid);
-            query.addBindValue(event.kind);
-            if (query.exec()) ++written;
-            else failed.enqueue(event);
-            query.finish();
-            ++processed;
-        }
-        QSqlQuery commit(db);
-        commit.exec("COMMIT");
     }
-    while (!failed.isEmpty()) pendingRuntimeEvents.prepend(failed.takeLast());
+    if (transactionStarted && !committed) {
+        QSqlQuery rollback(db);
+        rollback.exec("ROLLBACK");
+        written = 0;
+        while (!processedEvents.isEmpty()) pendingRuntimeEvents.prepend(processedEvents.takeLast());
+    } else {
+        while (!failed.isEmpty()) pendingRuntimeEvents.prepend(failed.takeLast());
+    }
     db.close();
     db = QSqlDatabase();
     QSqlDatabase::removeDatabase(connection);
