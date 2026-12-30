@@ -1,4 +1,7 @@
 name: Build Native Qt Windows Package
+concurrency:
+  group: native-cpp-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: [feature/native-cpp-rewrite]
