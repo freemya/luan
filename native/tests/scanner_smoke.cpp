@@ -1,4 +1,6 @@
 #include "string_scanner.h"
+#include "translation_provider.h"
+#include <QUrlQuery>
 
 #include <QCoreApplication>
 #include <QFile>
@@ -85,6 +87,20 @@ int main(int argc, char **argv) {
         db.close();
     }
     QSqlDatabase::removeDatabase(connection);
-    qInfo() << "String scanner smoke test passed; inserted rows:" << scan.count;
+    MyMemoryTranslationProvider provider;
+    const QNetworkRequest request = provider.buildRequest(QStringLiteral("こんにちは"), QStringLiteral("ja-JP"));
+    const QUrlQuery requestQuery(request.url());
+    if (requestQuery.queryItemValue(QStringLiteral("langpair")) != QStringLiteral("ja|zh-CN")) {
+        qCritical() << "Japanese translation language pair mismatch";
+        return 21;
+    }
+    QString providerError;
+    const QString translated = provider.parseResponse(
+        QByteArray(R"({"responseData":{"translatedText":"你好"}})"), &providerError);
+    if (translated != QStringLiteral("你好") || !providerError.isEmpty()) {
+        qCritical() << "Translation provider JSON parsing failed:" << providerError;
+        return 22;
+    }
+    qInfo() << "Scanner and translation-provider smoke tests passed; inserted rows:" << scan.count;
     return 0;
 }
