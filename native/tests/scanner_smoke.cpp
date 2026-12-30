@@ -35,7 +35,9 @@ int main(int argc, char **argv) {
         payload.append(static_cast<char>(unit & 0xff));
         payload.append(static_cast<char>((unit >> 8) & 0xff));
     }
-    payload.append("\0\0\n");
+    payload.append(char(0));
+    payload.append(char(0));
+    payload.append('\n');
 
 #ifdef Q_OS_WIN
     const std::wstring gbkWide = L"GBK_中文测试";
