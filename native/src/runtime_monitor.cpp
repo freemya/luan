@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <memory>
+#include <QHash>
+#include <QSet>
 
 #pragma comment(lib, "wevtapi.lib")
 
@@ -134,6 +136,40 @@ void RuntimeMonitor::startForProcess(quint32 rootPid) {
 
 void RuntimeMonitor::requestStop() {
     stopRequested_.store(true);
+}
+
+void RuntimeMonitor::terminateProcessTree() const {
+    if (rootPid_ == 0) return;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return;
+    QHash<quint32, quint32> parents;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    if (Process32FirstW(snapshot, &entry)) {
+        do {
+            parents.insert(entry.th32ProcessID, entry.th32ParentProcessID);
+        } while (Process32NextW(snapshot, &entry));
+    }
+    CloseHandle(snapshot);
+
+    QSet<quint32> tree{rootPid_};
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (auto it = parents.cbegin(); it != parents.cend(); ++it) {
+            if (!tree.contains(it.key()) && tree.contains(it.value())) {
+                tree.insert(it.key());
+                changed = true;
+            }
+        }
+    }
+    for (quint32 pid : tree) {
+        HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+        if (process) {
+            TerminateProcess(process, 1);
+            CloseHandle(process);
+        }
+    }
 }
 
 bool RuntimeMonitor::isTracked(quint32 pid) const {
