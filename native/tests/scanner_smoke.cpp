@@ -110,7 +110,8 @@ int main(int argc, char **argv) {
     }
     RuntimeEvent event;
     event.time = QDateTime::currentDateTimeUtc();
-    event.pid = 4321;\n    event.processName = QStringLiteral("sample-game.exe");
+    event.pid = 4321;
+    event.processName = QStringLiteral("sample-game.exe");
     event.kind = QStringLiteral("网络连接");
     event.detail = QStringLiteral("127.0.0.1:443");
     QQueue<RuntimeEvent> pendingEvents;
