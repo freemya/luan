@@ -32,7 +32,12 @@ jobs:
       - name: Build native Qt executable
         run: cmake --build build-native --config Release --parallel
       - name: Run native scanner smoke test
-        run: build-native/Release/LuanScannerSmoke.exe
+        shell: pwsh
+        run: |
+          & "build-native/Release/LuanScannerSmoke.exe"
+          $code = $LASTEXITCODE
+          Write-Host "Scanner smoke test exit code: $code"
+          if ($code -ne 0) { throw "Scanner smoke test failed with exit code $code" }
       - name: Prepare standalone EXE update
         shell: pwsh
         run: |
