@@ -431,6 +431,13 @@ void launchSelectedGame(){if(gameProcess.state()!=QProcess::NotRunning||runtimeM
     opacityRow->addWidget(opacityLabel);opacityRow->addStretch();opacityRow->addWidget(opacity);opacityRow->addWidget(opacityValue);
     auto *resetRegion=new QPushButton("清除已保存的 OCR 区域");resetRegion->setObjectName("secondary");
     connect(resetRegion,&QPushButton::clicked,this,[this]{stopOcr();ocrRegion=QRect();QSettings settings;settings.remove("ocr/region");ocrRegionLabel->setText("尚未选择识别区域");startOcrBtn->setEnabled(false);ocrStatus->setText("已清除识别区域。");});
+    auto *fontRow=new QHBoxLayout;auto *fontLabel=new QLabel("字幕字体大小");fontLabel->setObjectName("muted");
+    auto *fontSize=new QSlider(Qt::Horizontal);fontSize->setRange(12,36);fontSize->setMaximumWidth(260);
+    auto *fontValue=new QLabel;fontValue->setObjectName("muted");
+    {QSettings settings;fontSize->setValue(settings.value("subtitle/fontSize",19).toInt());}
+    fontValue->setText(QString("%1 pt").arg(fontSize->value()));
+    connect(fontSize,&QSlider::valueChanged,this,[this,fontValue](int value){QSettings settings;settings.setValue("subtitle/fontSize",value);fontValue->setText(QString("%1 pt").arg(value));if(subtitle)subtitle->setFontSize(value);});
+    fontRow->addWidget(fontLabel);fontRow->addStretch();fontRow->addWidget(fontSize);fontRow->addWidget(fontValue);
     auto *dataTitle=new QLabel("本地数据");dataTitle->setStyleSheet("font-size:17px;font-weight:700;color:#f4f7fc");
     auto *paths=new QLabel(QStringList{QString("字符串数据库：%1").arg(dbPath(stringsDir())),QString("运行事件数据库：%1").arg(dbPath(runtimeDir()))}.join(QChar(10)));
     paths->setObjectName("muted");paths->setWordWrap(true);
@@ -439,7 +446,7 @@ void launchSelectedGame(){if(gameProcess.state()!=QProcess::NotRunning||runtimeM
     connect(openStrings,&QPushButton::clicked,this,[this]{openFolder(stringsDir());});
     connect(openRuntime,&QPushButton::clicked,this,[this]{openFolder(runtimeDir());});
     dataActions->addWidget(openStrings);dataActions->addWidget(openRuntime);dataActions->addStretch();
-    layout->addWidget(ocrTitle);layout->addLayout(intervalRow);layout->addWidget(subtitleTitle);layout->addLayout(opacityRow);layout->addWidget(resetRegion);layout->addWidget(dataTitle);layout->addWidget(paths);layout->addLayout(dataActions);layout->addStretch();
+    layout->addWidget(ocrTitle);layout->addLayout(intervalRow);layout->addWidget(subtitleTitle);layout->addLayout(opacityRow);layout->addWidget(resetRegion);layout->addLayout(fontRow);layout->addWidget(dataTitle);layout->addWidget(paths);layout->addLayout(dataActions);layout->addStretch();
     qobject_cast<QVBoxLayout*>(w->layout())->addWidget(panel,1);pages->addWidget(w);
 }
 void buildPlaceholder(QString title,QString desc){auto*w=makePage(title,desc);auto*p=new QFrame;p->setObjectName("panel");auto*l=new QVBoxLayout(p);auto*a=new QLabel("功能迁移中");a->setStyleSheet("font-size:18px;font-weight:700;color:#e8eef8");auto*b=new QLabel("此模块尚未纳入当前 C++ 构建。");b->setObjectName("muted");l->addWidget(a);l->addWidget(b);l->addStretch();qobject_cast<QVBoxLayout*>(w->layout())->addWidget(p,1);pages->addWidget(w);}
