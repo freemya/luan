@@ -22,10 +22,10 @@ The Windows CI workflow builds the Qt application, runs a scanner smoke test aga
 - Runtime event CSV export with UTF-8 BOM, streamed from SQLite in a background task.
 - Incremental EXE/DLL string scanning for ASCII, UTF-8, UTF-16LE, and GBK.
 - Scanner source path, byte offset, encoding label, SQLite deduplication, progress, cancellation, and an automated Windows smoke test.
-- User-selected screen region capture and Windows built-in OCR through C++/WinRT.
+- User-selected screen region capture and Windows built-in OCR through C++/WinRT, with selectable English, Simplified/Traditional Chinese, Japanese, Korean, French, German, and Spanish language packs.
 - Pluggable translation-provider interface with an online MyMemory provider.
 - OCR text stability check, asynchronous translation requests, and a transparent always-on-top subtitle overlay.
-- Settings for OCR sampling interval, subtitle opacity, original-text display, saved OCR region, and data-directory access.
+- Draggable always-on-top subtitle overlay with persisted position, font size, opacity, original-text display, and OCR sampling settings.
 - Separate string and runtime databases under the user's local application data directory.
 
 ## Runtime monitoring scope and requirements
@@ -38,11 +38,11 @@ This is a Sysmon event-log consumer, not a kernel driver. It does not provide co
 
 OCR uses the Windows.Media.Ocr API. Recognition language availability depends on Windows OCR language packs installed on the computer; install the appropriate language pack if OCR reports that no recognizer is available. Screen capture can fail for exclusive-fullscreen games; borderless/windowed mode is generally more compatible.
 
-The current online provider requires an internet connection and uses MyMemory's public translation endpoint. The provider interface is designed to allow additional services, but an offline translation engine is not yet included. Translation service rate limits and availability are outside Luan's control.
+The current online provider requires an internet connection and uses MyMemory's public translation endpoint. It supports English, Japanese, Korean, French, German, Spanish, and Traditional Chinese source-language pairs. The provider interface is designed to allow additional services, but an offline translation engine is not yet included. Translation service rate limits and availability are outside Luan's control.
 
 ## Remaining work
 
 - Direct kernel ETW collection and broader file/registry/thread auditing.
 - Offline translation provider and configurable provider credentials/endpoints.
-- More subtitle controls (font, size, color, position, drag-to-move) and multi-monitor placement.
+- Additional subtitle styling controls (font family, text color, background color) and multi-monitor placement.
 - End-to-end manual validation on the target Windows 10 build and representative games, including exclusive-fullscreen capture and Sysmon configuration coverage.
