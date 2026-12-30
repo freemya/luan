@@ -36,6 +36,10 @@ void SubtitleOverlay::setOpacity(qreal opacity) {
     setWindowOpacity(opacity_);
 }
 
+void SubtitleOverlay::setDefaultScreen(QScreen *screen) {
+    defaultScreen_ = screen;
+}
+
 void SubtitleOverlay::setFontSize(int points) {
     fontSize_ = qBound(12, points, 36);
     QFont font = label_->font();
@@ -50,7 +54,8 @@ void SubtitleOverlay::setSubtitle(const QString &original, const QString &transl
     label_->setText(showOriginal ? original + QLatin1Char('\n') + translated : translated);
     adjustSize();
     if (!userPositioned_) {
-        if (QScreen *screen = QGuiApplication::primaryScreen()) {
+        QScreen *screen = defaultScreen_ ? defaultScreen_.data() : QGuiApplication::primaryScreen();
+        if (screen) {
             const QRect area = screen->availableGeometry();
             move(area.left() + (area.width() - width()) / 2,
                  area.bottom() - height() - 65);
