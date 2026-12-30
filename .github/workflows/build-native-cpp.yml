@@ -58,6 +58,36 @@ jobs:
           if (!(Test-Path "$out/platforms/qwindows.dll")) { throw "Qt Windows platform plugin missing" }
           if (!(Test-Path "$out/Qt6Widgets.dll")) { throw "Qt Widgets runtime missing" }
           if (!(Test-Path "$out/sqldrivers/qsqlite.dll")) { throw "Qt SQLite driver missing" }
+      - name: Assemble dependency-only package
+        shell: pwsh
+        run: |
+          $full = "dist/LuanRuntimeInspector"
+          $dep = "dist/dependencies-only"
+          New-Item -ItemType Directory -Force -Path $dep | Out-Null
+          Get-ChildItem -Path $full -Recurse -File |
+            Where-Object { $_.Name -ne "LuanRuntimeInspector.exe" } |
+            ForEach-Object {
+              $relative = $_.FullName.Substring((Resolve-Path $full).Path.Length).TrimStart("\\")
+              $target = Join-Path $dep $relative
+              New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
+              Copy-Item $_.FullName $target
+            }
+          @"
+          Luan Qt 6 x64 dependency bundle
+          Copy these files and folders beside LuanRuntimeInspector.exe.
+          Preserve the directory structure (platforms, sqldrivers, and other plugin folders).
+          This package intentionally does not contain LuanRuntimeInspector.exe.
+          "@ | Set-Content -Encoding UTF8 (Join-Path $dep "DEPENDENCIES-README.txt")
+          if (!(Test-Path "$dep/Qt6Widgets.dll")) { throw "Qt Widgets dependency missing from dependency package" }
+          if (!(Test-Path "$dep/platforms/qwindows.dll")) { throw "Qt platform plugin missing from dependency package" }
+          if (!(Test-Path "$dep/sqldrivers/qsqlite.dll")) { throw "Qt SQLite driver missing from dependency package" }
+      - name: Upload dependency-only package
+        uses: actions/upload-artifact@v4
+        with:
+          name: LuanGameTranslator-Qt6-Windows-x64-Dependencies
+          path: dist/dependencies-only/
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload full Windows package
         uses: actions/upload-artifact@v4
         with:
