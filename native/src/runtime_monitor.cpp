@@ -120,7 +120,7 @@ QString makeDetail(const ParsedEvent &event) {
         QStringLiteral("SourceIp"), QStringLiteral("SourcePort"),
         QStringLiteral("Protocol"), QStringLiteral("EventType"),
         QStringLiteral("StartAddress"), QStringLiteral("GrantedAccess"),
-        QStringLiteral("CallTrace"), QStringLiteral("Hashes"),
+        QStringLiteral("CallTrace"), QStringLiteral("Hashes"), QStringLiteral("Hash"),\n        QStringLiteral("CreationUtcTime"), QStringLiteral("PreviousCreationUtcTime"),
         QStringLiteral("User")
     };
     QStringList fields;
