@@ -5,9 +5,10 @@
 
 namespace {
 quint32 parsePid(const QString &value) {
+    const QString text = value.trimmed();
     bool ok = false;
-    quint64 parsed = value.trimmed().toULongLong(&ok, 0);
-    if (!ok) parsed = value.trimmed().toULongLong(&ok, 10);
+    const bool hexadecimal = text.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive);
+    const quint64 parsed = text.toULongLong(&ok, hexadecimal ? 16 : 10);
     return ok && parsed <= 0xffffffffULL ? static_cast<quint32>(parsed) : 0;
 }
 }
