@@ -42,6 +42,7 @@ private:
 
     std::atomic_bool stopRequested_{false};
     quint32 rootPid_ = 0;
+    QDateTime sessionStartedAt_;
     QSet<quint32> trackedPids_;
     QSet<quint64> seenRecordIds_;
     quint64 lastRecordId_ = 0;
