@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime_event.h"
+
 #include <QDateTime>
 #include <QSet>
 #include <QThread>
@@ -7,13 +9,6 @@
 
 #include <atomic>
 #include <windows.h>
-
-struct RuntimeEvent {
-    QDateTime time;
-    quint32 pid = 0;
-    QString kind;
-    QString detail;
-};
 
 // Reads configured Sysmon Operational events and scopes them to the selected
 // game process tree. It does not claim to be a kernel-level audit driver.
