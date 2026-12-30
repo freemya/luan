@@ -31,6 +31,8 @@ jobs:
         run: cmake -S native -B build-native -A x64
       - name: Build native Qt executable
         run: cmake --build build-native --config Release --parallel
+      - name: Run native scanner smoke test
+        run: build-native/Release/LuanScannerSmoke.exe
       - name: Prepare standalone EXE update
         shell: pwsh
         run: |
