@@ -8,6 +8,7 @@
 #include <QVariant>
 #include <QDir>
 #include <QThread>
+#include <QElapsedTimer>
 #include <QChar>
 
 #include <algorithm>
@@ -147,6 +148,8 @@ StringScanResult StringScanner::scanFile(const QString &sourcePath,
             wideRun.clear();
         };
 
+        QElapsedTimer progressClock;
+        progressClock.start();
         constexpr qint64 chunkSize = 1024 * 1024;
         QByteArray buffer;
         buffer.resize(static_cast<qsizetype>(chunkSize));
@@ -190,10 +193,11 @@ StringScanResult StringScanner::scanFile(const QString &sourcePath,
                     flushWide();
                 }
             }
-            if (progress) progress(result.bytesRead, result.totalBytes, result.count);
+            if (progress && (progressClock.elapsed() >= 150 || result.bytesRead >= result.totalBytes)) { progress(result.bytesRead, result.totalBytes, result.count); progressClock.restart(); }
         }
         flushByte();
         flushWide();
+        if (progress) progress(result.bytesRead, result.totalBytes, result.count);
 
         if (!result.error.isEmpty()) db.rollback();
         else if (!db.commit()) result.error = QStringLiteral("提交扫描结果失败：") + db.lastError().text();
