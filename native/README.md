@@ -17,7 +17,7 @@ The Windows CI workflow builds the Qt application, runs a scanner smoke test aga
 
 - Dark Qt6 desktop UI with persistent game executable path and launch arguments.
 - Game launch, stop, PID display, live descendant-process tracking, and process-tree termination.
-- Sysmon Operational channel reader for process creation, network, driver/image load, remote-thread/process-access, file create/delete, and selected registry events.
+- Sysmon Operational channel reader for process creation/termination, network connections and DNS queries, driver/image load, remote-thread/process-access, process-tampering detection, file create/delete, and selected registry events.
 - Structured SQLite runtime history with timestamp, PID, event kind, process label, details, paged search, and automatic live refresh.
 - Runtime event CSV export with UTF-8 BOM, streamed from SQLite in a background task.
 - Incremental EXE/DLL string scanning for ASCII, UTF-8, UTF-16LE, and GBK.
