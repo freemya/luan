@@ -50,7 +50,6 @@ QString SysmonEventParser::kind(quint32 id) {
     case 2: return QStringLiteral("文件创建时间修改");
     case 3: return QStringLiteral("网络连接");
     case 5: return QStringLiteral("进程终止");
-    case 6: return QStringLiteral("驱动加载");
     case 7: return QStringLiteral("DLL/镜像加载");
     case 8: return QStringLiteral("远程线程创建");
     case 10: return QStringLiteral("进程访问");
