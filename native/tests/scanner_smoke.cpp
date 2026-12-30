@@ -6,6 +6,7 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QDebug>
+#include <QSet>
 
 #include <atomic>
 #include <string>
