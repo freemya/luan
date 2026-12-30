@@ -15,21 +15,22 @@
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "comdlg32.lib")
 namespace {
-constexpr int ID_PATH=1001, ID_BROWSE=1002, ID_SCAN=1003, ID_LIST=1005, ID_STATUS=1006, ID_PROGRESS=1007, ID_TABS=1008;
+constexpr int ID_PATH=1001, ID_BROWSE=1002, ID_SCAN=1003, ID_CANCEL=1004, ID_LIST=1005, ID_STATUS=1006, ID_PROGRESS=1007, ID_TABS=1008;
 constexpr UINT WM_SCAN_BATCH=WM_APP+1, WM_SCAN_DONE=WM_APP+2, WM_SCAN_PROGRESS=WM_APP+3;
 HWND g_main{},g_path{},g_list{},g_status{},g_progress{},g_tabs{};
 std::atomic_bool g_cancel{false}; std::thread g_worker; bool g_scanning=false;
 std::wstring widen(const std::string& s) {
  if(s.empty()) return {}; int n=MultiByteToWideChar(CP_UTF8,0,s.data(),(int)s.size(),nullptr,0);
- if(n<=0) return std::wstring(s.begin(),s.end()); std::wstring out(n,L'\\0');
+ if(n<=0) return std::wstring(s.begin(),s.end()); std::wstring out(n,L'\0');
  MultiByteToWideChar(CP_UTF8,0,s.data(),(int)s.size(),out.data(),n); return out;
 }
 void setStatus(const wchar_t* s){SetWindowTextW(g_status,s);}
 void layout(HWND h){
  RECT r{};GetClientRect(h,&r);int w=r.right,ht=r.bottom;
- MoveWindow(g_path,12,12,std::max(100,w-220),28,TRUE);
- MoveWindow(GetDlgItem(h,ID_BROWSE),w-198,12,86,28,TRUE);
- MoveWindow(GetDlgItem(h,ID_SCAN),w-104,12,92,28,TRUE);
+ MoveWindow(g_path,12,12,std::max(100,w-310),28,TRUE);
+ MoveWindow(GetDlgItem(h,ID_BROWSE),w-290,12,86,28,TRUE);
+ MoveWindow(GetDlgItem(h,ID_SCAN),w-196,12,92,28,TRUE);
+ MoveWindow(GetDlgItem(h,ID_CANCEL),w-102,12,90,28,TRUE);
  MoveWindow(g_tabs,12,50,w-24,ht-100,TRUE);
  MoveWindow(g_list,20,82,w-40,ht-145,TRUE);
  MoveWindow(g_progress,12,ht-40,w-150,20,TRUE);
@@ -66,6 +67,7 @@ LRESULT CALLBACK WndProc(HWND h,UINT m,WPARAM w,LPARAM l){
   g_main=h;g_path=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL,0,0,0,0,h,(HMENU)ID_PATH,nullptr,nullptr);
   CreateWindowW(L"BUTTON",L"选择 EXE/DLL",WS_CHILD|WS_VISIBLE,0,0,0,0,h,(HMENU)ID_BROWSE,nullptr,nullptr);
   CreateWindowW(L"BUTTON",L"扫描字符串",WS_CHILD|WS_VISIBLE,0,0,0,0,h,(HMENU)ID_SCAN,nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"取消扫描",WS_CHILD|WS_VISIBLE,0,0,0,0,h,(HMENU)ID_CANCEL,nullptr,nullptr);
   g_tabs=CreateWindowW(WC_TABCONTROLW,L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,0,0,0,0,h,(HMENU)ID_TABS,nullptr,nullptr);
   TCITEMW ti{};ti.mask=TCIF_TEXT;ti.pszText=const_cast<LPWSTR>(L"多语言字符串");TabCtrl_InsertItem(g_tabs,0,&ti);
   ti.pszText=const_cast<LPWSTR>(L"运行行为（迁移中）");TabCtrl_InsertItem(g_tabs,1,&ti);
@@ -78,9 +80,9 @@ LRESULT CALLBACK WndProc(HWND h,UINT m,WPARAM w,LPARAM l){
  case WM_SIZE:layout(h);return 0;
  case WM_COMMAND:
   if(LOWORD(w)==ID_BROWSE){wchar_t file[32768]{};OPENFILENAMEW ofn{};ofn.lStructSize=sizeof(ofn);ofn.hwndOwner=h;
-   ofn.lpstrFilter=L"可执行文件 (*.exe;*.dll)\\0*.exe;*.dll\\0所有文件 (*.*)\\0*.*\\0";ofn.lpstrFile=file;ofn.nMaxFile=32768;ofn.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;
+   ofn.lpstrFilter=L"可执行文件 (*.exe;*.dll)\0*.exe;*.dll\0所有文件 (*.*)\0*.*\0";ofn.lpstrFile=file;ofn.nMaxFile=32768;ofn.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;
    if(GetOpenFileNameW(&ofn))SetWindowTextW(g_path,file);
-  }else if(LOWORD(w)==ID_SCAN)startScan();return 0;
+  }else if(LOWORD(w)==ID_SCAN)startScan();else if(LOWORD(w)==ID_CANCEL&&g_scanning){g_cancel=true;setStatus(L"正在取消...");}return 0;
  case WM_SCAN_PROGRESS:SendMessageW(g_progress,PBM_SETPOS,w,0);return 0;
  case WM_SCAN_BATCH:{auto rows=(std::vector<std::wstring>*)l;for(const auto& s:*rows){LVITEMW it{};it.mask=LVIF_TEXT;it.iItem=ListView_GetItemCount(g_list);it.pszText=const_cast<LPWSTR>(s.c_str());ListView_InsertItem(g_list,&it);}delete rows;return 0;}
  case WM_SCAN_DONE:if(g_worker.joinable())g_worker.join();g_scanning=false;EnableWindow(GetDlgItem(h,ID_SCAN),TRUE);setStatus(w?L"已取消":L"扫描完成");return 0;
