@@ -64,6 +64,7 @@ Q_DECLARE_METATYPE(RuntimeEvent)
 #include <string>
 
 namespace {
+const int PAGE_SIZE = 200;
 const QString STYLE = R"(
 * { font-family: "Segoe UI"; }
 QMainWindow, QWidget#root { background:#0b1020; color:#e7ecf5; }
