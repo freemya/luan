@@ -19,6 +19,7 @@ using namespace Windows::Storage::Streams;
 struct OcrWorker::Impl {
     bool apartmentInitialized = false;
     OcrEngine engine{nullptr};
+    QString languageTag = QStringLiteral("en-US");
 };
 
 OcrWorker::OcrWorker(QObject *parent) : QObject(parent), impl_(std::make_unique<Impl>()) {}
@@ -28,6 +29,12 @@ OcrWorker::~OcrWorker() {
         winrt::uninit_apartment();
         impl_->apartmentInitialized = false;
     }
+}
+
+void OcrWorker::setLanguage(const QString &languageTag) {
+    if (impl_->languageTag == languageTag) return;
+    impl_->languageTag = languageTag;
+    impl_->engine = nullptr;
 }
 
 void OcrWorker::recognize(const QImage &image) {
@@ -41,9 +48,12 @@ void OcrWorker::recognize(const QImage &image) {
             impl_->apartmentInitialized = true;
         }
         if (!impl_->engine) {
-            const Windows::Globalization::Language english(L"en-US");
-            if (OcrEngine::IsLanguageSupported(english))
-                impl_->engine = OcrEngine::TryCreateFromLanguage(english);
+            if (impl_->languageTag != QStringLiteral("auto")) {
+                const Windows::Globalization::Language selected(
+                    winrt::hstring(impl_->languageTag.toStdWString()));
+                if (OcrEngine::IsLanguageSupported(selected))
+                    impl_->engine = OcrEngine::TryCreateFromLanguage(selected);
+            }
             if (!impl_->engine)
                 impl_->engine = OcrEngine::TryCreateFromUserProfileLanguages();
             if (!impl_->engine) {
