@@ -56,6 +56,11 @@
 #include <QStringConverter>
 #include <QSpinBox>
 #include <QSlider>
+#include <QShortcut>
+#include <QMenu>
+#include <QClipboard>
+#include <QHeaderView>
+#include <QMap>
 #include <memory>
 #include <atomic>
 Q_DECLARE_METATYPE(RuntimeEvent)
@@ -219,6 +224,51 @@ QString exportRuntimeCsv(const QString &databasePath, const QString &outputPath)
     db = QSqlDatabase();
     QSqlDatabase::removeDatabase(connection);
     return error;
+}
+void copySelectedTableRows(QTableWidget *table) {
+    if (!table || !table->selectionModel()) return;
+    const QModelIndexList indexes = table->selectionModel()->selectedIndexes();
+    if (indexes.isEmpty()) {
+        if (table->currentItem()) QGuiApplication::clipboard()->setText(table->currentItem()->text());
+        return;
+    }
+    QMap<int, QMap<int, QString>> rows;
+    for (const QModelIndex &index : indexes)
+        rows[index.row()][index.column()] = table->item(index.row(), index.column())
+            ? table->item(index.row(), index.column())->text() : QString();
+    QStringList lines;
+    for (auto row = rows.cbegin(); row != rows.cend(); ++row) {
+        QStringList columns;
+        for (int column = 0; column < table->columnCount(); ++column)
+            columns << row.value().value(column);
+        lines << columns.join(QLatin1Char('\\t'));
+    }
+    QGuiApplication::clipboard()->setText(lines.join(QLatin1Char('\\n')));
+}
+QTableWidget *createDataTable() {
+    auto *table = createDataTable();
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setAlternatingRowColors(true);
+    table->setWordWrap(false);
+    table->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    table->verticalHeader()->setVisible(false);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    table->setContextMenuPolicy(Qt::CustomContextMenu);
+    auto *shortcut = new QShortcut(QKeySequence::Copy, table);
+    shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    QObject::connect(shortcut, &QShortcut::activated, table, [table] { copySelectedTableRows(table); });
+    QObject::connect(table, &QWidget::customContextMenuRequested, table, [table](const QPoint &position) {
+        QMenu menu(table);
+        QAction *copyRows = menu.addAction(QStringLiteral("复制选中行"));
+        QAction *copyCell = menu.addAction(QStringLiteral("复制当前单元格"));
+        QAction *chosen = menu.exec(table->viewport()->mapToGlobal(position));
+        if (chosen == copyRows) copySelectedTableRows(table);
+        else if (chosen == copyCell && table->currentItem())
+            QGuiApplication::clipboard()->setText(table->currentItem()->text());
+    });
+    return table;
 }
 QFrame* metricCard(QString title,QString value,QString note){auto*f=new QFrame;f->setObjectName("card");auto*l=new QVBoxLayout(f);l->setContentsMargins(18,16,18,16);auto*t=new QLabel(title);t->setObjectName("cardTitle");auto*v=new QLabel(value);v->setObjectName("metric");auto*n=new QLabel(note);n->setObjectName("muted");l->addWidget(t);l->addSpacing(8);l->addWidget(v);l->addWidget(n);return f;}
 class Window final:public QMainWindow{
