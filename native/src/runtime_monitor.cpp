@@ -18,13 +18,18 @@
 namespace {
 constexpr wchar_t kSysmonChannel[] = L"Microsoft-Windows-Sysmon/Operational";
 constexpr wchar_t kQuery[] =
-    L"*[System[(EventID=1 or EventID=3 or EventID=11 or EventID=12 or "
-    L"EventID=13 or EventID=14 or EventID=23 or EventID=26)]]";
+    L"*[System[(EventID=1 or EventID=3 or EventID=6 or EventID=7 or EventID=8 or "
+    L"EventID=10 or EventID=11 or EventID=12 or EventID=13 or EventID=14 or "
+    L"EventID=23 or EventID=26)]]";
 
 QString eventKind(quint32 id) {
     switch (id) {
     case 1: return QStringLiteral("进程创建");
     case 3: return QStringLiteral("网络连接");
+    case 6: return QStringLiteral("驱动加载");
+    case 7: return QStringLiteral("DLL/镜像加载");
+    case 8: return QStringLiteral("远程线程创建");
+    case 10: return QStringLiteral("进程访问");
     case 11: return QStringLiteral("文件创建");
     case 12: return QStringLiteral("注册表创建/删除");
     case 13: return QStringLiteral("注册表值修改");
@@ -97,11 +102,14 @@ ParsedEvent parseXml(const QString &xml) {
 QString makeDetail(const ParsedEvent &event) {
     static const QStringList keys = {
         QStringLiteral("Image"), QStringLiteral("ParentImage"),
-        QStringLiteral("CommandLine"), QStringLiteral("TargetFilename"),
+        QStringLiteral("CommandLine"), QStringLiteral("ImageLoaded"),
+        QStringLiteral("TargetImage"), QStringLiteral("TargetFilename"),
         QStringLiteral("TargetObject"), QStringLiteral("Details"),
         QStringLiteral("DestinationIp"), QStringLiteral("DestinationPort"),
         QStringLiteral("SourceIp"), QStringLiteral("SourcePort"),
         QStringLiteral("Protocol"), QStringLiteral("EventType"),
+        QStringLiteral("StartAddress"), QStringLiteral("GrantedAccess"),
+        QStringLiteral("CallTrace"), QStringLiteral("Hashes"),
         QStringLiteral("User")
     };
     QStringList fields;
