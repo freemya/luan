@@ -1,40 +1,48 @@
 # Luan — Game Translator (Native Qt edition)
 
-Native Windows x64 desktop application written in C++17 and Qt 6. No Python runtime is required by the native executable.
+Native Windows x64 desktop application written in C++17 and Qt 6. The native application does not require a Python runtime.
 
 ## Build
 
-Requires Visual Studio 2022 (MSVC x64), CMake 3.21+, and Qt 6.8 with Widgets, Concurrent, and SQL modules.
+Requires Visual Studio 2022 (MSVC x64), CMake 3.21+, Qt 6.8 (Widgets, Concurrent, SQL, Network), and the Windows SDK C++/WinRT headers.
 
 ```powershell
 cmake -S native -B build-native -A x64
 cmake --build build-native --config Release
 ```
 
-The Windows CI workflow builds the application, runs the native string-scanner smoke test, and creates three artifacts: full portable package, EXE-only update, and dependencies-only update.
+The Windows CI workflow builds the Qt application, runs a scanner smoke test against generated ASCII / UTF-8 / UTF-16LE / GBK fixtures, and creates three artifacts: full portable package, EXE-only update, and dependencies-only update.
 
 ## Implemented in the native branch
 
-- Dark Qt6 desktop shell with persistent game executable path and launch arguments.
-- Game launch, stop, PID display, and currently live descendant-process tracking.
-- Process-tree termination when Stop is requested.
-- Sysmon Operational channel reader for process creation, network connections, file creation/deletion, and selected registry events.
-- Structured SQLite runtime history with timestamp, PID, event kind, process label, details, keyword search, and paging.
+- Dark Qt6 desktop UI with persistent game executable path and launch arguments.
+- Game launch, stop, PID display, live descendant-process tracking, and process-tree termination.
+- Sysmon Operational channel reader for process creation, network, driver/image load, remote-thread/process-access, file create/delete, and selected registry events.
+- Structured SQLite runtime history with timestamp, PID, event kind, process label, details, paged search, and automatic live refresh.
+- Runtime event CSV export with UTF-8 BOM, streamed from SQLite in a background task.
 - Incremental EXE/DLL string scanning for ASCII, UTF-8, UTF-16LE, and GBK.
-- Scanner byte offsets, source path, encoding labels, SQLite deduplication, progress reporting, and cancellation.
-- Independent string and runtime databases under `%LOCALAPPDATA%\Freemya\Luan`.
+- Scanner source path, byte offset, encoding label, SQLite deduplication, progress, cancellation, and an automated Windows smoke test.
+- User-selected screen region capture and Windows built-in OCR through C++/WinRT.
+- Pluggable translation-provider interface with an online MyMemory provider.
+- OCR text stability check, asynchronous translation requests, and a transparent always-on-top subtitle overlay.
+- Settings for OCR sampling interval, subtitle opacity, original-text display, saved OCR region, and data-directory access.
+- Separate string and runtime databases under the user's local application data directory.
 
 ## Runtime monitoring scope and requirements
 
-The monitor starts automatically when Luan launches a game. It tracks the root process and currently live descendants, then polls the Windows Sysmon Operational channel for relevant records. Sysmon must be installed and configured to emit the event classes you want to observe. If the channel is missing or inaccessible, Luan reports that condition and does not fabricate events.
+When Luan starts a game, it tracks the root process and currently live descendants, then polls the Windows Sysmon Operational channel for relevant records. Sysmon must be installed and configured to emit the event classes you want to observe. Event 7 (image loads) and other high-volume classes can generate substantial log volume. If the channel is unavailable, Luan reports that condition and does not fabricate events.
 
-This implementation is a Sysmon event-log consumer, not a kernel driver. It does not provide complete file read/write auditing or registry-read auditing. Sysmon event coverage depends on the installed Sysmon configuration. Direct kernel ETW collection and more complete audit coverage remain future work.
+This is a Sysmon event-log consumer, not a kernel driver. It does not provide complete file read/write auditing, registry-read auditing, or every thread lifecycle event. Coverage depends on Sysmon configuration and Windows event retention. Direct kernel ETW collection and deeper auditing remain future work.
 
-## Not yet ported to the native C++ application
+## OCR and translation requirements
 
-- User-selectable screen rectangle and OCR engine.
-- Translation provider abstraction and online/offline translation.
-- Transparent always-on-top subtitle overlay.
-- Dedicated settings page and full subtitle/OCR configuration.
+OCR uses the Windows.Media.Ocr API. Recognition language availability depends on Windows OCR language packs installed on the computer; install the appropriate language pack if OCR reports that no recognizer is available. Screen capture can fail for exclusive-fullscreen games; borderless/windowed mode is generally more compatible.
 
-The existing Python implementation remains in the repository as the reference for the previously working OCR and translation workflow. These features are not claimed to be available in the current native executable until they are ported and tested.
+The current online provider requires an internet connection and uses MyMemory's public translation endpoint. The provider interface is designed to allow additional services, but an offline translation engine is not yet included. Translation service rate limits and availability are outside Luan's control.
+
+## Remaining work
+
+- Direct kernel ETW collection and broader file/registry/thread auditing.
+- Offline translation provider and configurable provider credentials/endpoints.
+- More subtitle controls (font, size, color, position, drag-to-move) and multi-monitor placement.
+- End-to-end manual validation on the target Windows 10 build and representative games, including exclusive-fullscreen capture and Sysmon configuration coverage.
