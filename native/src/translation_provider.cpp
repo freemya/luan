@@ -14,7 +14,7 @@ QNetworkRequest MyMemoryTranslationProvider::buildRequest(const QString &sourceT
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("q"), sourceText.left(450));
     QString language = QStringLiteral("en");
-    if (sourceLanguage == QStringLiteral("ja-JP")) language = QStringLiteral("ja");
+    if (sourceLanguage == QStringLiteral("zh-Hant")) language = QStringLiteral("zh-TW");\n    else if (sourceLanguage == QStringLiteral("ja-JP")) language = QStringLiteral("ja");
     else if (sourceLanguage == QStringLiteral("ko-KR")) language = QStringLiteral("ko");
     else if (sourceLanguage == QStringLiteral("fr-FR")) language = QStringLiteral("fr");
     else if (sourceLanguage == QStringLiteral("de-DE")) language = QStringLiteral("de");
