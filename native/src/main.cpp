@@ -172,14 +172,16 @@ QString exportRuntimeCsv(const QString &databasePath, const QString &outputPath)
     QTextStream stream(&file);
     stream.setEncoding(QStringConverter::Utf8);
     stream << QStringLiteral("时间,PID,事件类型,进程,详情\n");
-    QSqlQuery query(db);
-    if (!query.exec(QStringLiteral("SELECT time,pid,kind,process,details FROM runtime_events ORDER BY id"))) {
-        error = query.lastError().text();
-    } else {
-        while (query.next()) {
-            stream << csvField(query.value(0).toString()) << ',' << csvField(query.value(1).toString()) << ','
-                   << csvField(query.value(2).toString()) << ',' << csvField(query.value(3).toString()) << ','
-                   << csvField(query.value(4).toString()) << '\n';
+    {
+        QSqlQuery query(db);
+        if (!query.exec(QStringLiteral("SELECT time,pid,kind,process,details FROM runtime_events ORDER BY id"))) {
+            error = query.lastError().text();
+        } else {
+            while (query.next()) {
+                stream << csvField(query.value(0).toString()) << ',' << csvField(query.value(1).toString()) << ','
+                       << csvField(query.value(2).toString()) << ',' << csvField(query.value(3).toString()) << ','
+                       << csvField(query.value(4).toString()) << '\n';
+            }
         }
     }
     stream.flush();
@@ -334,7 +336,7 @@ void logRuntimeEvent(const QString &details){const QString conn="runtime_ui_"+QS
     auto *resetRegion=new QPushButton("清除已保存的 OCR 区域");resetRegion->setObjectName("secondary");
     connect(resetRegion,&QPushButton::clicked,this,[this]{stopOcr();ocrRegion=QRect();QSettings settings;settings.remove("ocr/region");ocrRegionLabel->setText("尚未选择识别区域");startOcrBtn->setEnabled(false);ocrStatus->setText("已清除识别区域。");});
     auto *dataTitle=new QLabel("本地数据");dataTitle->setStyleSheet("font-size:17px;font-weight:700;color:#f4f7fc");
-    auto *paths=new QLabel(QString("字符串数据库：%1\\n运行事件数据库：%2").arg(dbPath(stringsDir()),dbPath(runtimeDir())));
+    auto *paths=new QLabel(QStringList{QString("字符串数据库：%1").arg(dbPath(stringsDir())),QString("运行事件数据库：%1").arg(dbPath(runtimeDir()))}.join(QChar(10)));
     paths->setObjectName("muted");paths->setWordWrap(true);
     auto *dataActions=new QHBoxLayout;auto *openStrings=new QPushButton("打开字符串数据目录");openStrings->setObjectName("secondary");
     auto *openRuntime=new QPushButton("打开运行事件目录");openRuntime->setObjectName("secondary");
