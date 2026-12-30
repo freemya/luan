@@ -1,5 +1,7 @@
 #include "string_scanner.h"
 #include "translation_provider.h"
+#include "runtime_store.h"
+#include "runtime_monitor.h"
 #include <QUrlQuery>
 
 #include <QCoreApplication>
@@ -10,6 +12,7 @@
 #include <QTemporaryDir>
 #include <QDebug>
 #include <QSet>
+#include <QDateTime>
 
 #include <atomic>
 #include <string>
@@ -101,6 +104,34 @@ int main(int argc, char **argv) {
         qCritical() << "Translation provider JSON parsing failed:" << providerError;
         return 22;
     }
-    qInfo() << "Scanner and translation-provider smoke tests passed; inserted rows:" << scan.count;
+    RuntimeEvent event;
+    event.time = QDateTime::currentDateTimeUtc();
+    event.pid = 4321;
+    event.kind = QStringLiteral("网络连接");
+    event.detail = QStringLiteral("127.0.0.1:443");
+    QQueue<RuntimeEvent> pendingEvents;
+    pendingEvents.enqueue(event);
+    if (RuntimeStore::appendEvents(database, pendingEvents) != 1 || !pendingEvents.isEmpty()) {
+        qCritical() << "Runtime event storage smoke test failed";
+        return 23;
+    }
+    const PageResult runtimePage = RuntimeStore::loadPage(database, true, QStringLiteral("4321"), 0);
+    if (!runtimePage.error.isEmpty() || runtimePage.total < 1 || runtimePage.rows.isEmpty()) {
+        qCritical() << "Runtime event paging smoke test failed:" << runtimePage.error;
+        return 24;
+    }
+    const QString csvPath = temp.filePath(QStringLiteral("runtime-export.csv"));
+    const QString exportError = RuntimeStore::exportCsv(database, csvPath);
+    if (!exportError.isEmpty()) {
+        qCritical() << "Runtime CSV export failed:" << exportError;
+        return 25;
+    }
+    QFile csvFile(csvPath);
+    if (!csvFile.open(QIODevice::ReadOnly) ||
+        !QString::fromUtf8(csvFile.readAll()).contains(QStringLiteral("网络连接"))) {
+        qCritical() << "Runtime CSV content verification failed";
+        return 26;
+    }
+    qInfo() << "Scanner, translation provider, and runtime-store smoke tests passed; inserted rows:" << scan.count;
     return 0;
 }
