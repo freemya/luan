@@ -142,7 +142,7 @@ PageResult loadPage(QString path, QString tableName, QString keyword, int page) 
 QFrame* metricCard(QString title,QString value,QString note){auto*f=new QFrame;f->setObjectName("card");auto*l=new QVBoxLayout(f);l->setContentsMargins(18,16,18,16);auto*t=new QLabel(title);t->setObjectName("cardTitle");auto*v=new QLabel(value);v->setObjectName("metric");auto*n=new QLabel(note);n->setObjectName("muted");l->addWidget(t);l->addSpacing(8);l->addWidget(v);l->addWidget(n);return f;}
 class Window final:public QMainWindow{
  QStackedWidget *pages{};QTableWidget *stringsTable{},*runtimeTable{};QLineEdit *filePath{},*stringSearch{},*runtimeSearch{};QLabel *status{},*stringInfo{},*runtimeInfo{},*fileLabel{};QProgressBar *progress{};QPushButton *scanBtn{};QLineEdit *gamePath{},*gameArgs{};QPushButton *launchGameBtn{},*stopGameBtn{};QLabel *gameProcessInfo{};QProcess gameProcess;RuntimeMonitor runtimeMonitor;QQueue<RuntimeEvent> pendingRuntimeEvents;QTimer runtimeFlushTimer;QPushButton *stringPrev{},*stringNext{},*runtimePrev{},*runtimeNext{};QFutureWatcher<ScanResult> scanWatcher;QFutureWatcher<PageResult> stringWatcher,runtimeWatcher;std::shared_ptr<std::atomic_bool> scanCancel;QPushButton *cancelScanBtn{};int stringPage=0,runtimePage=0;QString activeSource;
- QThread ocrThread;OcrWorker *ocrWorker{};QTimer ocrTimer;QNetworkAccessManager *network{};SubtitleOverlay *subtitle{};QRect ocrRegion;QLabel *ocrStatus{},*ocrRegionLabel{};QPushButton *selectRegionBtn{},*startOcrBtn{},*stopOcrBtn{};QCheckBox *showOriginalCheck{};bool ocrBusy=false,ocrActive=false,translationBusy=false;QString pendingOcrText,lastRequestedText,lastOriginal,lastTranslated;int pendingOcrCount=0;
+ QThread ocrThread;OcrWorker *ocrWorker{};QTimer ocrTimer;QNetworkAccessManager *network{};SubtitleOverlay *subtitle{};QRect ocrRegion;QLabel *ocrStatus{},*ocrRegionLabel{};QPushButton *selectRegionBtn{},*startOcrBtn{},*stopOcrBtn{};QCheckBox *showOriginalCheck{};bool ocrBusy=false,ocrActive=false,translationBusy=false;QString pendingOcrText,lastRequestedText,lastOriginal,lastTranslated,queuedTranslationText;int pendingOcrCount=0;
  QWidget* makePage(QString title,QString subtitle){auto*w=new QWidget;auto*l=new QVBoxLayout(w);l->setContentsMargins(30,26,30,26);l->setSpacing(16);auto*t=new QLabel(title);t->setObjectName("pageTitle");auto*s=new QLabel(subtitle);s->setObjectName("muted");l->addWidget(t);l->addWidget(s);return w;}
  void openFolder(const QString&p){QDir().mkpath(p);QDesktopServices::openUrl(QUrl::fromLocalFile(p));}
  void buildHome(){
@@ -227,7 +227,8 @@ class Window final:public QMainWindow{
     if(pendingOcrCount>=2&&normalized!=lastRequestedText){lastRequestedText=normalized;requestTranslation(normalized);}
  }
  void requestTranslation(const QString &original){
-    if(translationBusy||!network)return;
+    if(!network)return;
+    if(translationBusy){queuedTranslationText=original;return;}
     translationBusy=true;lastOriginal=original;ocrStatus->setText("识别到文字，正在请求在线翻译…");
     QUrl url(QStringLiteral("https://api.mymemory.translated.net/get"));QUrlQuery query;
     query.addQueryItem(QStringLiteral("q"),original.left(450));query.addQueryItem(QStringLiteral("langpair"),QStringLiteral("en|zh-CN"));url.setQuery(query);
@@ -236,12 +237,15 @@ class Window final:public QMainWindow{
     QTimer::singleShot(6000,reply,[reply]{if(!reply->isFinished())reply->abort();});
     connect(reply,&QNetworkReply::finished,this,[this,reply,original]{
         translationBusy=false;
-        if(reply->error()!=QNetworkReply::NoError){ocrStatus->setText("翻译请求失败："+reply->errorString());reply->deleteLater();return;}
-        const QJsonDocument document=QJsonDocument::fromJson(reply->readAll());reply->deleteLater();
-        const QString raw=document.object().value(QStringLiteral("responseData")).toObject().value(QStringLiteral("translatedText")).toString();
-        QTextDocument html;html.setHtml(raw);lastTranslated=html.toPlainText().simplified();
-        if(lastTranslated.isEmpty()){ocrStatus->setText("翻译服务没有返回有效译文。");return;}
-        refreshSubtitle();ocrStatus->setText("OCR 识别与在线翻译完成。");
+        if(reply->error()!=QNetworkReply::NoError){ocrStatus->setText("翻译请求失败："+reply->errorString());reply->deleteLater();}
+        else {
+            const QJsonDocument document=QJsonDocument::fromJson(reply->readAll());reply->deleteLater();
+            const QString raw=document.object().value(QStringLiteral("responseData")).toObject().value(QStringLiteral("translatedText")).toString();
+            QTextDocument html;html.setHtml(raw);lastTranslated=html.toPlainText().simplified();
+            if(lastTranslated.isEmpty())ocrStatus->setText("翻译服务没有返回有效译文。");
+            else {refreshSubtitle();ocrStatus->setText("OCR 识别与在线翻译完成。");}
+        }
+        if(!queuedTranslationText.isEmpty()){const QString next=queuedTranslationText;queuedTranslationText.clear();requestTranslation(next);}
     });
  }
  void refreshSubtitle(){
