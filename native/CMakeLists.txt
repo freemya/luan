@@ -12,6 +12,7 @@ if(MSVC)
 endif()
 
 add_executable(LuanScannerSmoke tests/scanner_smoke.cpp src/string_scanner.cpp src/string_scanner.h)
+target_include_directories(LuanScannerSmoke PRIVATE src)
 target_link_libraries(LuanScannerSmoke PRIVATE Qt6::Core Qt6::Sql)
 if(MSVC)
   set_property(TARGET LuanScannerSmoke PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
