@@ -22,6 +22,17 @@ bool openDatabase(QSqlDatabase &db, const QString &path, const QString &connecti
     query.exec(QStringLiteral("PRAGMA synchronous=NORMAL"));
     query.exec(QStringLiteral("PRAGMA busy_timeout=5000"));
     query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS scan_results (id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, value TEXT NOT NULL)"));
+    bool hasOffset = false;
+    bool hasEncoding = false;
+    if (query.exec(QStringLiteral("PRAGMA table_info(scan_results)"))) {
+        while (query.next()) {
+            const QString name = query.value(1).toString();
+            if (name == QStringLiteral("offset")) hasOffset = true;
+            if (name == QStringLiteral("encoding")) hasEncoding = true;
+        }
+    }
+    if (!hasOffset) query.exec(QStringLiteral("ALTER TABLE scan_results ADD COLUMN offset INTEGER NOT NULL DEFAULT 0"));
+    if (!hasEncoding) query.exec(QStringLiteral("ALTER TABLE scan_results ADD COLUMN encoding TEXT NOT NULL DEFAULT 'ASCII'"));
     query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_scan_value ON scan_results(value)"));
     query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS runtime_events (id INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT, process TEXT, details TEXT, pid INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT '生命周期')"));
 
@@ -73,7 +84,7 @@ PageResult RuntimeStore::loadPage(const QString &databasePath, bool runtimeEvent
         : QStringLiteral("value LIKE ?");
     const QString select = runtimeEvents
         ? QStringLiteral("time || ' | PID ' || pid || ' | ' || kind || ' | ' || process || ' | ' || details")
-        : QStringLiteral("value");
+        : QStringLiteral("value, encoding, CAST(offset AS TEXT), source");
     const QString pattern = QStringLiteral("%") + keyword + QStringLiteral("%");
 
     {
@@ -102,7 +113,16 @@ PageResult RuntimeStore::loadPage(const QString &databasePath, bool runtimeEvent
         query.addBindValue(pageSize);
         query.addBindValue(page * pageSize);
         if (!query.exec()) result.error = query.lastError().text();
-        else while (query.next()) result.rows << query.value(0).toString();
+        else if (runtimeEvents) {
+            while (query.next()) result.rows << query.value(0).toString();
+        } else {
+            while (query.next()) {
+                QStringList cells;
+                for (int column = 0; column < 4; ++column) cells << query.value(column).toString();
+                result.rows << cells.value(0);
+                result.cells << cells;
+            }
+        }
     }
 
     closeDatabase(db, connection);
