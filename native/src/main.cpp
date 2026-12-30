@@ -1,99 +1,88 @@
-#define UNICODE
-#define _UNICODE
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#include <commctrl.h>
-#include <commdlg.h>
-#include <atomic>
-#include <cstdint>
-#include <string>
-#include <vector>
-#include <thread>
+#include <QApplication>
+#include <QMainWindow>
+#include <QWidget>
+#include <QFrame>
+#include <QLabel>
+#include <QPushButton>
+#include <QLineEdit>
+#include <QFileDialog>
+#include <QStackedWidget>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QGridLayout>
+#include <QTableWidget>
+#include <QHeaderView>
+#include <QProgressBar>
+#include <QFileInfo>
+#include <QFutureWatcher>
+#include <QtConcurrent>
+#include <QMessageBox>
+#include <QStyle>
 #include <fstream>
+#include <vector>
+#include <string>
 #include <algorithm>
-#pragma comment(lib, "comctl32.lib")
-#pragma comment(lib, "comdlg32.lib")
+
 namespace {
-constexpr int ID_PATH=1001, ID_BROWSE=1002, ID_SCAN=1003, ID_CANCEL=1004, ID_LIST=1005, ID_STATUS=1006, ID_PROGRESS=1007, ID_TABS=1008;
-constexpr UINT WM_SCAN_BATCH=WM_APP+1, WM_SCAN_DONE=WM_APP+2, WM_SCAN_PROGRESS=WM_APP+3;
-HWND g_main{},g_path{},g_list{},g_status{},g_progress{},g_tabs{};
-std::atomic_bool g_cancel{false}; std::thread g_worker; bool g_scanning=false;
-std::wstring widen(const std::string& s) {
- if(s.empty()) return {}; int n=MultiByteToWideChar(CP_UTF8,0,s.data(),(int)s.size(),nullptr,0);
- if(n<=0) return std::wstring(s.begin(),s.end()); std::wstring out(n,L'\0');
- MultiByteToWideChar(CP_UTF8,0,s.data(),(int)s.size(),out.data(),n); return out;
-}
-void setStatus(const wchar_t* s){SetWindowTextW(g_status,s);}
-void layout(HWND h){
- RECT r{};GetClientRect(h,&r);int w=r.right,ht=r.bottom;
- MoveWindow(g_path,12,12,std::max(100,w-310),28,TRUE);
- MoveWindow(GetDlgItem(h,ID_BROWSE),w-290,12,86,28,TRUE);
- MoveWindow(GetDlgItem(h,ID_SCAN),w-196,12,92,28,TRUE);
- MoveWindow(GetDlgItem(h,ID_CANCEL),w-102,12,90,28,TRUE);
- MoveWindow(g_tabs,12,50,w-24,ht-100,TRUE);
- MoveWindow(g_list,20,82,w-40,ht-145,TRUE);
- MoveWindow(g_progress,12,ht-40,w-150,20,TRUE);
- MoveWindow(g_status,w-128,ht-43,116,26,TRUE);
-}
-void addColumn(){LVCOLUMNW c{};c.mask=LVCF_TEXT|LVCF_WIDTH;c.pszText=const_cast<LPWSTR>(L"识别到的字符串");c.cx=700;ListView_InsertColumn(g_list,0,&c);}
-void postBatch(std::vector<std::wstring>* p){if(!p->empty())PostMessageW(g_main,WM_SCAN_BATCH,0,(LPARAM)p);else delete p;}
-void scanWorker(std::wstring path){
- auto batch=new std::vector<std::wstring>();std::ifstream f(path,std::ios::binary);
- if(!f){batch->push_back(L"[错误] 无法打开文件");postBatch(batch);PostMessageW(g_main,WM_SCAN_DONE,0,0);return;}
- constexpr size_t CHUNK=1024*1024;std::vector<char> buf(CHUNK);std::string run;
- f.seekg(0,std::ios::end);uint64_t total=(uint64_t)f.tellg();f.seekg(0);uint64_t done=0;
- while(f&&!g_cancel.load()){
-  f.read(buf.data(),(std::streamsize)buf.size());size_t got=(size_t)f.gcount();if(!got)break;done+=got;
-  for(size_t i=0;i<got;++i){unsigned char ch=(unsigned char)buf[i];
-   if(ch>=32&&ch<=126){if(run.size()<8192)run.push_back((char)ch);}
-   else {if(run.size()>=4){batch->push_back(widen(run));if(batch->size()>=500){postBatch(batch);batch=new std::vector<std::wstring>();}}run.clear();}
+const QString STYLE = R"(
+* { font-family: "Segoe UI"; }
+QMainWindow, QWidget#root { background:#0b1020; color:#e7ecf5; }
+QFrame#sidebar { background:#10182a; border-right:1px solid #202b40; }
+QLabel#brand { color:#f5f7fb; font-size:20px; font-weight:700; }
+QLabel#muted { color:#8996ad; }
+QLabel#pageTitle { color:#f4f7fc; font-size:25px; font-weight:700; }
+QLabel#cardTitle { color:#9eabc1; font-size:12px; }
+QLabel#metric { color:#f5f7fc; font-size:27px; font-weight:700; }
+QFrame#card, QFrame#panel { background:#121c30; border:1px solid #22304a; border-radius:14px; }
+QPushButton { background:transparent; color:#aebbd0; border:0; border-radius:9px; padding:11px 13px; text-align:left; font-size:13px; }
+QPushButton:hover { background:#1a2942; color:#fff; }
+QPushButton#navActive { background:#1c3559; color:#79b5ff; font-weight:600; }
+QPushButton#primary { background:#347fe5; color:white; font-weight:600; padding:11px 18px; text-align:center; }
+QPushButton#primary:hover { background:#4a91f2; }
+QPushButton#secondary { background:#1b2940; color:#d7e2f3; border:1px solid #2b3c59; text-align:center; }
+QLineEdit { background:#0d1628; border:1px solid #2a3954; border-radius:8px; color:#edf3ff; padding:10px; }
+QTableWidget { background:#0f192b; alternate-background-color:#121f34; color:#dce6f5; gridline-color:#24324a; border:1px solid #263650; border-radius:10px; }
+QHeaderView::section { background:#17243a; color:#9eacc2; border:0; padding:10px; font-weight:600; }
+QProgressBar { background:#1a2940; border:0; border-radius:5px; height:9px; text-align:center; }
+QProgressBar::chunk { background:#3987ed; border-radius:5px; }
+)";
+struct ScanResult { QStringList rows; bool cancelled=false; QString error; };
+ScanResult scanFile(QString path) {
+ ScanResult out; std::ifstream f(path.toStdString(), std::ios::binary);
+ if(!f){out.error="无法打开所选文件";return out;}
+ constexpr size_t chunk=1024*1024; std::vector<char> buf(chunk); std::string run;
+ while(f){f.read(buf.data(),(std::streamsize)buf.size()); auto n=(size_t)f.gcount(); if(!n)break;
+  for(size_t i=0;i<n;i++){unsigned char c=(unsigned char)buf[i]; if(c>=32&&c<=126){if(run.size()<8192)run.push_back((char)c);}
+   else {if(run.size()>=4)out.rows.push_back(QString::fromLatin1(run.data(),(qsizetype)run.size()));run.clear();}
   }
-  if(total)PostMessageW(g_main,WM_SCAN_PROGRESS,(WPARAM)((done*100)/total),0);
  }
- if(run.size()>=4&&!g_cancel.load())batch->push_back(widen(run));postBatch(batch);
- PostMessageW(g_main,WM_SCAN_DONE,g_cancel.load()?1:0,0);
+ if(run.size()>=4)out.rows.push_back(QString::fromLatin1(run.data(),(qsizetype)run.size()));
+ return out;
 }
-void startScan(){
- if(g_scanning)return;wchar_t path[32768]{};GetWindowTextW(g_path,path,32768);
- if(!path[0]){setStatus(L"请先选择文件");return;}
- if(g_worker.joinable())g_worker.join();ListView_DeleteAllItems(g_list);
- g_cancel=false;g_scanning=true;EnableWindow(GetDlgItem(g_main,ID_SCAN),FALSE);
- setStatus(L"正在扫描...");SendMessageW(g_progress,PBM_SETPOS,0,0);g_worker=std::thread(scanWorker,std::wstring(path));
+QFrame* metricCard(QString title, QString value, QString note) {
+ auto *f=new QFrame; f->setObjectName("card"); auto *l=new QVBoxLayout(f); l->setContentsMargins(18,16,18,16);
+ auto *t=new QLabel(title);t->setObjectName("cardTitle");auto *v=new QLabel(value);v->setObjectName("metric");auto *n=new QLabel(note);n->setObjectName("muted");
+ l->addWidget(t);l->addSpacing(8);l->addWidget(v);l->addWidget(n);return f;
 }
-LRESULT CALLBACK WndProc(HWND h,UINT m,WPARAM w,LPARAM l){
- switch(m){
- case WM_CREATE:{
-  g_main=h;g_path=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL,0,0,0,0,h,(HMENU)ID_PATH,nullptr,nullptr);
-  CreateWindowW(L"BUTTON",L"选择 EXE/DLL",WS_CHILD|WS_VISIBLE,0,0,0,0,h,(HMENU)ID_BROWSE,nullptr,nullptr);
-  CreateWindowW(L"BUTTON",L"扫描字符串",WS_CHILD|WS_VISIBLE,0,0,0,0,h,(HMENU)ID_SCAN,nullptr,nullptr);
-  CreateWindowW(L"BUTTON",L"取消扫描",WS_CHILD|WS_VISIBLE,0,0,0,0,h,(HMENU)ID_CANCEL,nullptr,nullptr);
-  g_tabs=CreateWindowW(WC_TABCONTROLW,L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,0,0,0,0,h,(HMENU)ID_TABS,nullptr,nullptr);
-  TCITEMW ti{};ti.mask=TCIF_TEXT;ti.pszText=const_cast<LPWSTR>(L"多语言字符串");TabCtrl_InsertItem(g_tabs,0,&ti);
-  ti.pszText=const_cast<LPWSTR>(L"运行行为（迁移中）");TabCtrl_InsertItem(g_tabs,1,&ti);
-  ti.pszText=const_cast<LPWSTR>(L"游戏 OCR（迁移中）");TabCtrl_InsertItem(g_tabs,2,&ti);
-  g_list=CreateWindowExW(WS_EX_CLIENTEDGE,WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|LVS_REPORT|LVS_SINGLESEL,0,0,0,0,h,(HMENU)ID_LIST,nullptr,nullptr);
-  ListView_SetExtendedListViewStyle(g_list,LVS_EX_FULLROWSELECT|LVS_EX_GRIDLINES);addColumn();
-  g_progress=CreateWindowW(PROGRESS_CLASSW,L"",WS_CHILD|WS_VISIBLE,0,0,0,0,h,(HMENU)ID_PROGRESS,nullptr,nullptr);
-  g_status=CreateWindowW(L"STATIC",L"就绪",WS_CHILD|WS_VISIBLE|SS_RIGHT,0,0,0,0,h,(HMENU)ID_STATUS,nullptr,nullptr);
-  layout(h);return 0;}
- case WM_SIZE:layout(h);return 0;
- case WM_COMMAND:
-  if(LOWORD(w)==ID_BROWSE){wchar_t file[32768]{};OPENFILENAMEW ofn{};ofn.lStructSize=sizeof(ofn);ofn.hwndOwner=h;
-   ofn.lpstrFilter=L"可执行文件 (*.exe;*.dll)\0*.exe;*.dll\0所有文件 (*.*)\0*.*\0";ofn.lpstrFile=file;ofn.nMaxFile=32768;ofn.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;
-   if(GetOpenFileNameW(&ofn))SetWindowTextW(g_path,file);
-  }else if(LOWORD(w)==ID_SCAN)startScan();else if(LOWORD(w)==ID_CANCEL&&g_scanning){g_cancel=true;setStatus(L"正在取消...");}return 0;
- case WM_SCAN_PROGRESS:SendMessageW(g_progress,PBM_SETPOS,w,0);return 0;
- case WM_SCAN_BATCH:{auto rows=(std::vector<std::wstring>*)l;for(const auto& s:*rows){LVITEMW it{};it.mask=LVIF_TEXT;it.iItem=ListView_GetItemCount(g_list);it.pszText=const_cast<LPWSTR>(s.c_str());ListView_InsertItem(g_list,&it);}delete rows;return 0;}
- case WM_SCAN_DONE:if(g_worker.joinable())g_worker.join();g_scanning=false;EnableWindow(GetDlgItem(h,ID_SCAN),TRUE);setStatus(w?L"已取消":L"扫描完成");return 0;
- case WM_CLOSE:g_cancel=true;if(g_worker.joinable())g_worker.join();DestroyWindow(h);return 0;
- case WM_DESTROY:PostQuitMessage(0);return 0;
- }return DefWindowProcW(h,m,w,l);
+class Window final: public QMainWindow {
+ QStackedWidget *pages{}; QTableWidget *table{}; QLineEdit *path{}; QLabel *status{}; QLabel *fileLabel{}; QProgressBar *progress{}; QPushButton *scanBtn{}; QFutureWatcher<ScanResult> watcher;
+ QWidget* makePage(QString title, QString subtitle){auto *w=new QWidget;auto *l=new QVBoxLayout(w);l->setContentsMargins(30,26,30,26);l->setSpacing(18);
+ auto *t=new QLabel(title);t->setObjectName("pageTitle");auto *s=new QLabel(subtitle);s->setObjectName("muted");l->addWidget(t);l->addWidget(s);return w;}
+ void buildHome(){auto *w=makePage("欢迎使用 Luan","原生 Windows 版本 · 本地文件分析工具");
+  auto *g=new QGridLayout;g->addWidget(metricCard("应用状态","就绪","本机运行 · 无需 Python"),0,0);g->addWidget(metricCard("扫描引擎","Native C++","后台执行，界面保持响应"),0,1);g->addWidget(metricCard("当前版本","Qt 6","现代化桌面界面"),0,2);auto *panel=new QFrame;panel->setObjectName("panel");auto *pl=new QVBoxLayout(panel);auto *h=new QLabel("快速开始");h->setStyleSheet("font-size:17px;font-weight:700");auto *d=new QLabel("选择一个 EXE 或 DLL 文件，开始提取可读字符串。分析在本机完成，不会上传文件。");d->setObjectName("muted");d->setWordWrap(true);auto *b=new QPushButton("打开字符串扫描");b->setObjectName("primary");connect(b,&QPushButton::clicked,this,[this]{pages->setCurrentIndex(1);});pl->addWidget(h);pl->addWidget(d);pl->addWidget(b,0,Qt::AlignLeft);auto *lay=qobject_cast<QVBoxLayout*>(w->layout());lay->addLayout(g);lay->addWidget(panel);lay->addStretch();pages->addWidget(w);}
+ void buildScan(){auto *w=makePage("字符串扫描","从 EXE / DLL 中提取可读 ASCII 字符串");
+  auto *panel=new QFrame;panel->setObjectName("panel");auto *pl=new QVBoxLayout(panel);pl->setContentsMargins(18,18,18,18);auto *row=new QHBoxLayout;path=new QLineEdit;path->setPlaceholderText("选择要分析的 EXE 或 DLL 文件…");auto *browse=new QPushButton("浏览文件");browse->setObjectName("secondary");connect(browse,&QPushButton::clicked,this,[this]{auto p=QFileDialog::getOpenFileName(this,"选择文件",QString(),"可执行文件 (*.exe *.dll);;所有文件 (*.*)");if(!p.isEmpty())path->setText(p);});row->addWidget(path,1);row->addWidget(browse);scanBtn=new QPushButton("开始扫描");scanBtn->setObjectName("primary");connect(scanBtn,&QPushButton::clicked,this,[this]{startScan();});row->addWidget(scanBtn);pl->addLayout(row);fileLabel=new QLabel("尚未选择文件");fileLabel->setObjectName("muted");pl->addWidget(fileLabel);progress=new QProgressBar;progress->setRange(0,0);progress->setVisible(false);pl->addWidget(progress);table=new QTableWidget(0,2);table->setHorizontalHeaderLabels({"#","识别到的字符串"});table->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);table->horizontalHeader()->setSectionResizeMode(0,QHeaderView::ResizeToContents);table->setAlternatingRowColors(true);table->setEditTriggers(QAbstractItemView::NoEditTriggers);table->setSelectionBehavior(QAbstractItemView::SelectRows);auto *l=qobject_cast<QVBoxLayout*>(w->layout());l->addWidget(panel);l->addWidget(table,1);pages->addWidget(w);}
+ void buildPlaceholder(QString title,QString desc){auto *w=makePage(title,desc);auto *p=new QFrame;p->setObjectName("panel");auto *l=new QVBoxLayout(p);auto *a=new QLabel("功能迁移中");a->setStyleSheet("font-size:18px;font-weight:700;color:#e8eef8");auto *b=new QLabel("此模块尚未纳入当前 C++ 构建。旧版 Python 分支仍保留原有功能。");b->setObjectName("muted");l->addWidget(a);l->addWidget(b);l->addStretch();qobject_cast<QVBoxLayout*>(w->layout())->addWidget(p,1);pages->addWidget(w);}
+ void startScan(){QString p=path->text().trimmed();if(p.isEmpty()||!QFileInfo::exists(p)){QMessageBox::information(this,"需要选择文件","请先选择一个存在的 EXE 或 DLL 文件。");return;}if(watcher.isRunning())return;table->setRowCount(0);fileLabel->setText(QFileInfo(p).fileName()+" · 正在分析");progress->setVisible(true);scanBtn->setEnabled(false);status->setText("正在扫描");watcher.setFuture(QtConcurrent::run([p]{return scanFile(p);}));}
+public:
+ Window(){setWindowTitle("Luan Runtime Inspector");resize(1180,760);setMinimumSize(900,620);auto *root=new QWidget;root->setObjectName("root");auto *outer=new QHBoxLayout(root);outer->setContentsMargins(0,0,0,0);outer->setSpacing(0);
+  auto *side=new QFrame;side->setObjectName("sidebar");side->setFixedWidth(225);auto *sl=new QVBoxLayout(side);sl->setContentsMargins(18,24,18,18);sl->setSpacing(8);auto *brand=new QLabel("LUAN");brand->setObjectName("brand");auto *sub=new QLabel("RUNTIME INSPECTOR");sub->setObjectName("muted");sl->addWidget(brand);sl->addWidget(sub);sl->addSpacing(28);
+  pages=new QStackedWidget;buildHome();buildScan();buildPlaceholder("运行行为监控","进程、文件和网络活动分析");buildPlaceholder("游戏 OCR","屏幕区域文字识别与翻译");buildPlaceholder("设置","应用选项与数据目录");
+  QStringList names={"概览","字符串扫描","运行行为","游戏 OCR","设置"};for(int i=0;i<names.size();i++){auto *b=new QPushButton(names[i]);b->setCheckable(true);if(i==0)b->setObjectName("navActive");connect(b,&QPushButton::clicked,this,[this,i,sl]{pages->setCurrentIndex(i);for(auto *x:sl->findChildren<QPushButton*>())x->setObjectName(x->text()==QStringList({"概览","字符串扫描","运行行为","游戏 OCR","设置"}).value(i)?"navActive":"");for(auto *x:sl->findChildren<QPushButton*>()){x->style()->unpolish(x);x->style()->polish(x);}});sl->addWidget(b);}
+  sl->addStretch();auto *foot=new QLabel("NATIVE WINDOWS BUILD\n本地分析 · 无需 Python");foot->setObjectName("muted");sl->addWidget(foot);
+  auto *main=new QWidget;auto *ml=new QVBoxLayout(main);ml->setContentsMargins(0,0,0,0);auto *top=new QFrame;top->setStyleSheet("background:#0e1728;border-bottom:1px solid #202d43");top->setFixedHeight(58);auto *tl=new QHBoxLayout(top);tl->setContentsMargins(26,0,26,0);auto *crumb=new QLabel("WORKSPACE  /  LUAN");crumb->setObjectName("muted");status=new QLabel("● 就绪");status->setStyleSheet("color:#6bd6a0;font-weight:600");tl->addWidget(crumb);tl->addStretch();tl->addWidget(status);ml->addWidget(top);ml->addWidget(pages,1);outer->addWidget(side);outer->addWidget(main,1);setCentralWidget(root);setStyleSheet(STYLE);
+  connect(&watcher,&QFutureWatcher<ScanResult>::finished,this,[this]{auto r=watcher.result();progress->setVisible(false);scanBtn->setEnabled(true);status->setText("● 就绪");if(!r.error.isEmpty()){fileLabel->setText(r.error);return;}for(int i=0;i<r.rows.size();++i){int row=table->rowCount();table->insertRow(row);table->setItem(row,0,new QTableWidgetItem(QString::number(i+1)));table->setItem(row,1,new QTableWidgetItem(r.rows[i]));}fileLabel->setText(QString("扫描完成 · 找到 %1 条字符串").arg(r.rows.size()));});
+ }
+};
 }
-}
-int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
- INITCOMMONCONTROLSEX icc{sizeof(icc),ICC_WIN95_CLASSES|ICC_PROGRESS_CLASS|ICC_TAB_CLASSES|ICC_LISTVIEW_CLASSES};InitCommonControlsEx(&icc);
- WNDCLASSW wc{};wc.lpfnWndProc=WndProc;wc.hInstance=inst;wc.lpszClassName=L"LuanNativeWindow";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);
- if(!RegisterClassW(&wc))return 1;HWND h=CreateWindowExW(0,wc.lpszClassName,L"Luan Runtime Inspector — Native C++",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1080,720,nullptr,nullptr,inst,nullptr);
- if(!h)return 2;ShowWindow(h,show);UpdateWindow(h);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return (int)msg.wParam;
-}
+int main(int argc,char *argv[]){QApplication app(argc,argv);app.setApplicationName("Luan Runtime Inspector");Window w;w.show();return app.exec();}
