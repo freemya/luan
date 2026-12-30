@@ -11,6 +11,7 @@ public:
     explicit SubtitleOverlay(QWidget *parent = nullptr);
     void setSubtitle(const QString &original, const QString &translated, bool showOriginal);
     void setOpacity(qreal opacity);
+    void setFontSize(int points);
 
 private:
     QLabel *label_ = nullptr;
