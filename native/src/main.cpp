@@ -146,8 +146,8 @@ PageResult loadPage(QString path, QString tableName, QString keyword, int page) 
 
 QString csvField(const QString &value) {
     QString escaped = value;
-    escaped.replace(QStringLiteral("\\""), QStringLiteral("\\"\\\""));
-    return QStringLiteral("\\"") + escaped + QStringLiteral("\\"");
+    escaped.replace(QChar(0x22), QString(2, QChar(0x22)));
+    return QString(1, QChar(0x22)) + escaped + QString(1, QChar(0x22));
 }
 QString exportRuntimeCsv(const QString &databasePath, const QString &outputPath) {
     const QString connection = QStringLiteral("runtime_export_%1").arg(
@@ -172,7 +172,7 @@ QString exportRuntimeCsv(const QString &databasePath, const QString &outputPath)
     file.write(QByteArray::fromHex("efbbbf"));
     QTextStream stream(&file);
     stream.setEncoding(QStringConverter::Utf8);
-    stream << "\\"时间\\",\\"PID\\",\\"事件类型\\",\\"进程\\",\\"详情\\"\\n";
+    stream << QStringLiteral("时间,PID,事件类型,进程,详情\\n");
     QSqlQuery query(db);
     if (!query.exec(QStringLiteral("SELECT time,pid,kind,process,details FROM runtime_events ORDER BY id"))) {
         error = query.lastError().text();
