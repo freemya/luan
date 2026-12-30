@@ -73,7 +73,10 @@ void OcrWorker::recognize(const QImage &image) {
         }
         const QString imagePath = tempFile.fileName();
         tempFile.close();
-        if (!image.save(imagePath, "PNG")) {
+        QImage ocrImage = image;
+        if (ocrImage.width() < 1200)
+            ocrImage = ocrImage.scaled(ocrImage.size() * 2, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        if (!ocrImage.save(imagePath, "PNG")) {
             emit failed(QStringLiteral("无法保存 OCR 截图。"));
             return;
         }
