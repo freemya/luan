@@ -53,8 +53,11 @@ void SubtitleOverlay::setFontSize(int points) {
 void SubtitleOverlay::setSubtitle(const QString &original, const QString &translated, bool showOriginal) {
     label_->setText(showOriginal ? original + QLatin1Char('\n') + translated : translated);
     adjustSize();
-    if (userPositioned_ && !QGuiApplication::screenAt(frameGeometry().center()))
+    if (userPositioned_ && !QGuiApplication::screenAt(frameGeometry().center())) {
         userPositioned_ = false;
+        QSettings settings;
+        settings.remove("subtitle/position");
+    }
     if (!userPositioned_) {
         QScreen *screen = defaultScreen_ ? defaultScreen_.data() : QGuiApplication::primaryScreen();
         if (screen) {
