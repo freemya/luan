@@ -13,6 +13,7 @@ public:
 
 public slots:
     void recognize(const QImage &image);
+    void setLanguage(const QString &languageTag);
 
 signals:
     void recognized(const QString &text);
