@@ -2,6 +2,7 @@
 #include "translation_provider.h"
 #include "runtime_store.h"
 #include <QUrlQuery>
+#include <QSslSocket>
 
 #include <QCoreApplication>
 #include <QFile>
@@ -89,6 +90,10 @@ int main(int argc, char **argv) {
         db.close();
     }
     QSqlDatabase::removeDatabase(connection);
+    if (!QSslSocket::supportsSsl()) {
+        qCritical() << "No usable Qt TLS backend; online translation would fail";
+        return 29;
+    }
     MyMemoryTranslationProvider provider;
     const QNetworkRequest request = provider.buildRequest(QStringLiteral("こんにちは"), QStringLiteral("ja-JP"));
     const QUrlQuery requestQuery(request.url());
