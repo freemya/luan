@@ -287,7 +287,7 @@ class Window final:public QMainWindow{
  }
  void stopOcr(){
     ocrActive=false;ocrTimer.stop();startOcrBtn->setEnabled(ocrRegion.isValid());stopOcrBtn->setEnabled(false);
-    ocrStatus->setText("OCR 翻译已停止。");
+    if(subtitle)subtitle->hide();ocrStatus->setText("OCR 翻译已停止。");
  }
  void captureOcrFrame(){
     if(!ocrActive||ocrBusy||!ocrRegion.isValid())return;
