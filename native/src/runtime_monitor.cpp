@@ -144,11 +144,13 @@ void RuntimeMonitor::startForProcess(quint32 rootPid) {
     rootPid_ = rootPid;
     sessionStartedAt_ = QDateTime::currentDateTimeUtc().addSecs(-5);
     trackedPids_.clear();
+    livePids_.clear();
     seenRecordIds_.clear();
     lastRecordId_ = 0;
     sysmonUnavailableReported_ = false;
     stopRequested_.store(false);
     trackedPids_.insert(rootPid);
+    livePids_.insert(rootPid);
     start();
 }
 
@@ -218,6 +220,7 @@ void RuntimeMonitor::refreshProcessTree() {
             const quint32 parent = process.th32ParentProcessID;
             if (!trackedPids_.contains(pid) && livePids_.contains(parent)) {
                 trackedPids_.insert(pid);
+                livePids_.insert(pid);
                 changed = true;
             }
         }
@@ -272,8 +275,10 @@ void RuntimeMonitor::pollSysmon() {
         seenRecordIds_.insert(item.recordId);
         if (item.time.isValid() && item.time.toUTC() < sessionStartedAt_) continue;
 
-        if (item.eventId == 1 && item.pid != 0 && isTracked(item.ppid))
+        if (item.eventId == 1 && item.pid != 0 && isTracked(item.ppid)) {
             trackedPids_.insert(item.pid);
+            livePids_.insert(item.pid);
+        }
 
         quint32 eventPid = item.pid;
         if (!isTracked(eventPid) && (item.eventId == 8 || item.eventId == 10) && isTracked(item.targetPid))
