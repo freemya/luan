@@ -66,6 +66,7 @@ jobs:
           if (!(Test-Path "$out/Qt6Widgets.dll")) { throw "Qt Widgets runtime missing" }
           if (!(Test-Path "$out/Qt6Network.dll")) { throw "Qt Network runtime missing" }
           if (!(Test-Path "$out/Qt6Sql.dll")) { throw "Qt SQL runtime missing" }
+          if (!(Test-Path "$out/plugins/tls/qschannelbackend.dll")) { throw "Windows Schannel TLS backend missing" }
           if (!(Test-Path "$out/sqldrivers/qsqlite.dll")) { throw "Qt SQLite driver missing" }
       - name: Assemble dependency-only package
         shell: pwsh
@@ -91,6 +92,7 @@ jobs:
           if (!(Test-Path "$dep/platforms/qwindows.dll")) { throw "Qt platform plugin missing from dependency package" }
           if (!(Test-Path "$dep/Qt6Network.dll")) { throw "Qt Network dependency missing from dependency package" }
           if (!(Test-Path "$dep/Qt6Sql.dll")) { throw "Qt SQL dependency missing from dependency package" }
+          if (!(Test-Path "$dep/plugins/tls/qschannelbackend.dll")) { throw "Schannel TLS backend missing from dependency package" }
           if (!(Test-Path "$dep/sqldrivers/qsqlite.dll")) { throw "Qt SQLite driver missing from dependency package" }
       - name: Upload dependency-only package
         uses: actions/upload-artifact@v4
