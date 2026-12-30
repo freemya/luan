@@ -114,6 +114,15 @@ int main(int argc, char **argv) {
         qCritical() << "Runtime event storage smoke test failed";
         return 23;
     }
+    if (!RuntimeStore::appendLifecycleEvent(database, 4321, QStringLiteral("sample-game.exe"), QStringLiteral("game started"))) {
+        qCritical() << "Runtime lifecycle event storage failed";
+        return 27;
+    }
+    const PageResult stringPage = RuntimeStore::loadPage(database, false, QStringLiteral("UTF8"), 0);
+    if (!stringPage.error.isEmpty() || stringPage.total < 1) {
+        qCritical() << "String result paging smoke test failed:" << stringPage.error;
+        return 28;
+    }
     const PageResult runtimePage = RuntimeStore::loadPage(database, true, QStringLiteral("4321"), 0);
     if (!runtimePage.error.isEmpty() || runtimePage.total < 1 || runtimePage.rows.isEmpty()) {
         qCritical() << "Runtime event paging smoke test failed:" << runtimePage.error;
