@@ -1,0 +1,32 @@
+name: Build Native C++ Windows EXE
+on:
+  push:
+    branches: [feature/native-cpp-rewrite]
+    paths:
+      - "native/**"
+      - ".github/workflows/build-native-cpp.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure x64 Release
+        run: cmake -S native -B build-native -A x64
+      - name: Build native executable
+        run: cmake --build build-native --config Release --parallel
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          $exe = Get-Item "build-native/Release/LuanRuntimeInspector.exe"
+          Write-Host ("Native EXE: {0:N0} bytes ({1:N2} MiB)" -f $exe.Length, ($exe.Length / 1MB))
+          if ($exe.Length -gt 10MB) { Write-Warning "EXE is larger than the initial 10 MiB target." }
+      - name: Upload standalone EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: LuanRuntimeInspector-Native-Cpp-Windows-x64
+          path: build-native/Release/LuanRuntimeInspector.exe
+          if-no-files-found: error
+          retention-days: 30
