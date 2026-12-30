@@ -25,6 +25,7 @@ public:
 
     void startForProcess(quint32 rootPid);
     void requestStop();
+    void terminateProcessTree() const;
 
 signals:
     void eventCaptured(const RuntimeEvent &event);
