@@ -1,7 +1,6 @@
 #include "runtime_monitor.h"
+#include "sysmon_event_parser.h"
 
-#include <QHash>
-#include <QXmlStreamReader>
 #include <QVector>
 #include <QThread>
 
@@ -9,8 +8,6 @@
 #include <winevt.h>
 
 #include <algorithm>
-#include <memory>
-#include <QHash>
 #include <QSet>
 
 #pragma comment(lib, "wevtapi.lib")
@@ -21,46 +18,6 @@ constexpr wchar_t kQuery[] =
     L"*[System[(EventID=1 or EventID=2 or EventID=3 or EventID=5 or EventID=6 or EventID=7 or EventID=8 or "
     L"EventID=10 or EventID=11 or EventID=12 or EventID=13 or EventID=14 or EventID=15 or EventID=22 or EventID=25 or "
     L"EventID=23 or EventID=26)]]";
-
-QString eventKind(quint32 id) {
-    switch (id) {
-    case 1: return QStringLiteral("进程创建");
-    case 2: return QStringLiteral("文件创建时间修改");
-    case 3: return QStringLiteral("网络连接");
-    case 5: return QStringLiteral("进程终止");
-    case 6: return QStringLiteral("驱动加载");
-    case 7: return QStringLiteral("DLL/镜像加载");
-    case 8: return QStringLiteral("远程线程创建");
-    case 10: return QStringLiteral("进程访问");
-    case 11: return QStringLiteral("文件创建");
-    case 12: return QStringLiteral("注册表创建/删除");
-    case 13: return QStringLiteral("注册表值修改");
-    case 14: return QStringLiteral("注册表重命名");
-    case 15: return QStringLiteral("文件流创建");
-    case 22: return QStringLiteral("DNS 查询");
-    case 25: return QStringLiteral("进程篡改检测");
-    case 23: return QStringLiteral("文件删除归档");
-    case 26: return QStringLiteral("文件删除");
-    default: return QStringLiteral("Sysmon 事件 %1").arg(id);
-    }
-}
-
-quint32 parsePid(const QString &value) {
-    bool ok = false;
-    quint64 parsed = value.trimmed().toULongLong(&ok, 0);
-    if (!ok) parsed = value.trimmed().toULongLong(&ok, 10);
-    return ok && parsed <= 0xffffffffULL ? static_cast<quint32>(parsed) : 0;
-}
-
-struct ParsedEvent {
-    quint64 recordId = 0;
-    quint32 eventId = 0;
-    quint32 pid = 0;
-    quint32 ppid = 0;
-    quint32 targetPid = 0;
-    QDateTime time;
-    QHash<QString, QString> data;
-};
 
 bool renderEventXml(EVT_HANDLE event, QString &xml) {
     DWORD used = 0, properties = 0;
@@ -76,62 +33,7 @@ bool renderEventXml(EVT_HANDLE event, QString &xml) {
     return true;
 }
 
-ParsedEvent parseXml(const QString &xml) {
-    ParsedEvent out;
-    QXmlStreamReader reader(xml);
-    bool inSystem = false;
-    while (!reader.atEnd()) {
-        reader.readNext();
-        if (!reader.isStartElement()) continue;
-        const QString name = reader.name().toString();
-        if (name == QLatin1String("System")) inSystem = true;
-        else if (name == QLatin1String("EventData")) inSystem = false;
-        else if (inSystem && name == QLatin1String("EventID")) {
-            out.eventId = reader.readElementText().toUInt();
-        } else if (inSystem && name == QLatin1String("EventRecordID")) {
-            out.recordId = reader.readElementText().toULongLong();
-        } else if (inSystem && name == QLatin1String("TimeCreated")) {
-            const QString stamp = reader.attributes().value(QLatin1String("SystemTime")).toString();
-            out.time = QDateTime::fromString(stamp, Qt::ISODateWithMs);
-            if (!out.time.isValid()) out.time = QDateTime::fromString(stamp, Qt::ISODate);
-        } else if (name == QLatin1String("Data")) {
-            const QString key = reader.attributes().value(QLatin1String("Name")).toString();
-            const QString value = reader.readElementText(QXmlStreamReader::IncludeChildElements);
-            if (!key.isEmpty()) out.data.insert(key, value);
-        }
-    }
-    out.pid = parsePid(out.data.value(QStringLiteral("ProcessId")));
-    if (out.pid == 0) out.pid = parsePid(out.data.value(QStringLiteral("SourceProcessId")));
-    out.targetPid = parsePid(out.data.value(QStringLiteral("TargetProcessId")));
-    out.ppid = parsePid(out.data.value(QStringLiteral("ParentProcessId")));
-    return out;
-}
 
-QString makeDetail(const ParsedEvent &event) {
-    static const QStringList keys = {
-        QStringLiteral("Image"), QStringLiteral("ParentImage"),
-        QStringLiteral("SourceImage"), QStringLiteral("TargetImage"),
-        QStringLiteral("SourceProcessId"), QStringLiteral("TargetProcessId"),
-        QStringLiteral("CommandLine"), QStringLiteral("ImageLoaded"),
-        QStringLiteral("TargetImage"), QStringLiteral("TargetFilename"),
-        QStringLiteral("TargetObject"), QStringLiteral("Details"),
-        QStringLiteral("DestinationIp"), QStringLiteral("DestinationPort"),
-        QStringLiteral("QueryName"), QStringLiteral("QueryResults"),
-        QStringLiteral("SourceIp"), QStringLiteral("SourcePort"),
-        QStringLiteral("Protocol"), QStringLiteral("EventType"),
-        QStringLiteral("StartAddress"), QStringLiteral("GrantedAccess"),
-        QStringLiteral("CallTrace"), QStringLiteral("Hashes"), QStringLiteral("Hash"),
-        QStringLiteral("CreationUtcTime"), QStringLiteral("PreviousCreationUtcTime"),
-        QStringLiteral("User")
-    };
-    QStringList fields;
-    for (const auto &key : keys) {
-        const QString value = event.data.value(key).trimmed();
-        if (!value.isEmpty()) fields << key + QLatin1Char('=') + value;
-    }
-    if (fields.isEmpty()) fields << QStringLiteral("Sysmon EventID=%1").arg(event.eventId);
-    return fields.join(QStringLiteral(" | "));
-}
 }
 
 RuntimeMonitor::RuntimeMonitor(QObject *parent) : QThread(parent) {}
@@ -243,7 +145,7 @@ void RuntimeMonitor::pollSysmon() {
     }
     sysmonUnavailableReported_ = false;
 
-    QVector<ParsedEvent> batch;
+    QVector<ParsedSysmonEvent> batch;
     EVT_HANDLE handles[64]{};
     DWORD returned = 0;
     DWORD fetched = 0;
@@ -260,7 +162,7 @@ void RuntimeMonitor::pollSysmon() {
         for (DWORD i = 0; i < returned; ++i) {
             QString xml;
             if (renderEventXml(handles[i], xml)) {
-                ParsedEvent parsed = parseXml(xml);
+                ParsedSysmonEvent parsed = SysmonEventParser::parse(xml);
                 if (parsed.recordId > lastRecordId_) batch.push_back(std::move(parsed));
             }
             EvtClose(handles[i]);
@@ -268,7 +170,7 @@ void RuntimeMonitor::pollSysmon() {
     }
     EvtClose(query);
 
-    std::sort(batch.begin(), batch.end(), [](const ParsedEvent &a, const ParsedEvent &b) {
+    std::sort(batch.begin(), batch.end(), [](const ParsedSysmonEvent &a, const ParsedSysmonEvent &b) {
         return a.recordId < b.recordId;
     });
 
@@ -295,8 +197,8 @@ void RuntimeMonitor::pollSysmon() {
         if (event.processName.isEmpty()) event.processName = item.data.value(QStringLiteral("Image"));
         if (event.processName.isEmpty()) event.processName = item.data.value(QStringLiteral("SourceImage"));
         if (event.processName.isEmpty()) event.processName = item.data.value(QStringLiteral("ProcessName"));
-        event.kind = eventKind(item.eventId);
-        event.detail = makeDetail(item);
+        event.kind = SysmonEventParser::kind(item.eventId);
+        event.detail = SysmonEventParser::detail(item);
         emit eventCaptured(event);
     }
     if (seenRecordIds_.size() > 20000) seenRecordIds_.clear();
