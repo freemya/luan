@@ -150,8 +150,11 @@ class GameOCRWindow:
                     self.pending_text = ""
                     self.pending_count = 0
                 if text and self.pending_count >= 2 and text != self.last_text:
-                    translated = self.translate(text)
                     self.last_text = text
+                    try:
+                        translated = self.translate(text)
+                    except Exception as exc:
+                        translated = "（翻译暂不可用：" + str(exc)[:100] + "）"
                     self.events.put(("game_ocr_text", (text, translated)))
                 self.stop_event.wait(0.8)
             except Exception as exc:
