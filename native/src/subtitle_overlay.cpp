@@ -4,7 +4,9 @@
 #include <QVBoxLayout>
 #include <QGuiApplication>
 #include <QScreen>
-#include <QFont>\n#include <QMouseEvent>\n#include <QSettings>
+#include <QFont>
+#include <QMouseEvent>
+#include <QSettings>
 
 SubtitleOverlay::SubtitleOverlay(QWidget *parent) : QWidget(parent) {
     setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
