@@ -52,6 +52,7 @@ struct ParsedEvent {
     quint32 eventId = 0;
     quint32 pid = 0;
     quint32 ppid = 0;
+    quint32 targetPid = 0;
     QDateTime time;
     QHash<QString, QString> data;
 };
@@ -95,6 +96,8 @@ ParsedEvent parseXml(const QString &xml) {
         }
     }
     out.pid = parsePid(out.data.value(QStringLiteral("ProcessId")));
+    if (out.pid == 0) out.pid = parsePid(out.data.value(QStringLiteral("SourceProcessId")));
+    out.targetPid = parsePid(out.data.value(QStringLiteral("TargetProcessId")));
     out.ppid = parsePid(out.data.value(QStringLiteral("ParentProcessId")));
     return out;
 }
@@ -268,7 +271,10 @@ void RuntimeMonitor::pollSysmon() {
         if (item.eventId == 1 && item.pid != 0 && isTracked(item.ppid))
             trackedPids_.insert(item.pid);
 
-        if (!isTracked(item.pid)) continue;
+        quint32 eventPid = item.pid;
+        if (!isTracked(eventPid) && (item.eventId == 8 || item.eventId == 10) && isTracked(item.targetPid))
+            eventPid = item.targetPid;
+        if (!isTracked(eventPid)) continue;
         RuntimeEvent event;
         event.time = item.time.isValid() ? item.time : QDateTime::currentDateTime();
         event.pid = eventPid;
