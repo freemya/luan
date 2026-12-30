@@ -22,7 +22,7 @@ The Windows CI workflow builds the Qt application, runs a scanner smoke test aga
 - Runtime event CSV export with UTF-8 BOM, streamed from SQLite in a background task.
 - Incremental EXE/DLL string scanning for ASCII, UTF-8, UTF-16LE, and GBK.
 - Scanner source path, byte offset, encoding label, SQLite deduplication, progress, cancellation, and an automated Windows smoke test.
-- Multi-row table selection, Ctrl+C copying, and context-menu copying of selected rows or the current cell.
+- SQLite-backed paging with first/previous/next/last controls, direct page jumps, multi-row selection, Ctrl+C copying, and context-menu copying of selected rows or the current cell.
 - User-selected screen region capture and Windows built-in OCR through C++/WinRT, with selectable English, Simplified/Traditional Chinese, Japanese, Korean, French, German, and Spanish language packs.
 - Pluggable translation-provider interface with an online MyMemory provider.
 - OCR text stability check, asynchronous translation requests, and a transparent always-on-top subtitle overlay.
