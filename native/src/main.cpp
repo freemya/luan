@@ -294,6 +294,7 @@ class Window final:public QMainWindow{
     QScreen *screen=QGuiApplication::screenAt(ocrRegion.center());
     if(!screen)screen=QGuiApplication::primaryScreen();
     if(!screen){ocrStatus->setText("无法访问显示器。");return;}
+    if(!screen->geometry().contains(ocrRegion)){ocrStatus->setText("当前 OCR 区域跨越多个显示器，请重新在单个显示器内框选。");return;}
     const QRect local=ocrRegion.translated(-screen->geometry().topLeft());
     const QPixmap shot=screen->grabWindow(0,local.x(),local.y(),local.width(),local.height());
     if(shot.isNull()){ocrStatus->setText("屏幕截图失败；独占全屏游戏可能阻止桌面截图。");return;}
