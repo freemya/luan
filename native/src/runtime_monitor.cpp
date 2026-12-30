@@ -207,8 +207,8 @@ void RuntimeMonitor::refreshProcessTree() {
 
     QSet<quint32> alive;
     for (const auto &process : processes) alive.insert(process.th32ProcessID);
-    for (auto it = trackedPids_.begin(); it != trackedPids_.end();) {
-        if (!alive.contains(*it)) it = trackedPids_.erase(it); else ++it;
+    for (auto it = livePids_.begin(); it != livePids_.end();) {
+        if (!alive.contains(*it)) it = livePids_.erase(it); else ++it;
     }
     bool changed = true;
     while (changed) {
@@ -216,7 +216,7 @@ void RuntimeMonitor::refreshProcessTree() {
         for (const auto &process : processes) {
             const quint32 pid = process.th32ProcessID;
             const quint32 parent = process.th32ParentProcessID;
-            if (!trackedPids_.contains(pid) && trackedPids_.contains(parent)) {
+            if (!trackedPids_.contains(pid) && livePids_.contains(parent)) {
                 trackedPids_.insert(pid);
                 changed = true;
             }
@@ -293,7 +293,7 @@ void RuntimeMonitor::run() {
     emit monitorStatus(QStringLiteral("进程树跟踪已启动；Sysmon 事件采集正在初始化。"));
     while (!stopRequested_.load()) {
         refreshProcessTree();
-        if (trackedPids_.isEmpty()) {
+        if (livePids_.isEmpty()) {
             emit processTreeFinished();
             break;
         }
