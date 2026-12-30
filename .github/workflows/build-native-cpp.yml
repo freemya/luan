@@ -64,6 +64,8 @@ jobs:
           Write-Host ("EXE: {0:N0} bytes" -f $exe.Length)
           if (!(Test-Path "$out/platforms/qwindows.dll")) { throw "Qt Windows platform plugin missing" }
           if (!(Test-Path "$out/Qt6Widgets.dll")) { throw "Qt Widgets runtime missing" }
+          if (!(Test-Path "$out/Qt6Network.dll")) { throw "Qt Network runtime missing" }
+          if (!(Test-Path "$out/Qt6Sql.dll")) { throw "Qt SQL runtime missing" }
           if (!(Test-Path "$out/sqldrivers/qsqlite.dll")) { throw "Qt SQLite driver missing" }
       - name: Assemble dependency-only package
         shell: pwsh
@@ -87,6 +89,8 @@ jobs:
           "@ | Set-Content -Encoding UTF8 (Join-Path $dep "DEPENDENCIES-README.txt")
           if (!(Test-Path "$dep/Qt6Widgets.dll")) { throw "Qt Widgets dependency missing from dependency package" }
           if (!(Test-Path "$dep/platforms/qwindows.dll")) { throw "Qt platform plugin missing from dependency package" }
+          if (!(Test-Path "$dep/Qt6Network.dll")) { throw "Qt Network dependency missing from dependency package" }
+          if (!(Test-Path "$dep/Qt6Sql.dll")) { throw "Qt SQL dependency missing from dependency package" }
           if (!(Test-Path "$dep/sqldrivers/qsqlite.dll")) { throw "Qt SQLite driver missing from dependency package" }
       - name: Upload dependency-only package
         uses: actions/upload-artifact@v4
