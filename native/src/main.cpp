@@ -241,9 +241,9 @@ void copySelectedTableRows(QTableWidget *table) {
         QStringList columns;
         for (int column = 0; column < table->columnCount(); ++column)
             columns << row.value().value(column);
-        lines << columns.join(QLatin1Char('\\t'));
+        lines << columns.join(QLatin1Char('\t'));
     }
-    QGuiApplication::clipboard()->setText(lines.join(QLatin1Char('\\n')));
+    QGuiApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
 }
 QTableWidget *createDataTable() {
     auto *table = new QTableWidget;
