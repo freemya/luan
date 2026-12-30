@@ -22,6 +22,11 @@ jobs:
           arch: win64_msvc2022_64
           modules: ''
           cache: true
+      - name: Prepare application icon
+        shell: pwsh
+        run: |
+          $b64 = Get-Content "native/resources/luan.ico.b64" -Raw
+          [IO.File]::WriteAllBytes("native/resources/luan.ico", [Convert]::FromBase64String($b64.Trim()))
       - name: Configure x64 Release
         run: cmake -S native -B build-native -A x64
       - name: Build native Qt executable
@@ -32,6 +37,7 @@ jobs:
           $out = "dist/LuanRuntimeInspector"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Copy-Item "build-native/Release/LuanRuntimeInspector.exe" $out
+          Copy-Item "native/resources/luan.ico" $out
           windeployqt --release --no-translations --compiler-runtime "$out/LuanRuntimeInspector.exe"
           $exe = Get-Item "$out/LuanRuntimeInspector.exe"
           Write-Host ("EXE: {0:N0} bytes" -f $exe.Length)
@@ -40,7 +46,7 @@ jobs:
       - name: Upload full Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: LuanRuntimeInspector-Qt6-Windows-x64-Full
+          name: LuanGameTranslator-Qt6-Windows-x64-Full
           path: dist/LuanRuntimeInspector/
           if-no-files-found: error
           retention-days: 30
