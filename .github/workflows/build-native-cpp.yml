@@ -52,7 +52,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Copy-Item "build-native/Release/LuanRuntimeInspector.exe" $out
           Copy-Item "native/resources/luan.ico" $out
-          windeployqt --release --no-translations --compiler-runtime --sql sqlite "$out/LuanRuntimeInspector.exe"
+          windeployqt --release --no-translations --compiler-runtime --sql "$out/LuanRuntimeInspector.exe"
           $exe = Get-Item "$out/LuanRuntimeInspector.exe"
           Write-Host ("EXE: {0:N0} bytes" -f $exe.Length)
           if (!(Test-Path "$out/platforms/qwindows.dll")) { throw "Qt Windows platform plugin missing" }
