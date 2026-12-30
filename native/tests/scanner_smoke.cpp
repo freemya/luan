@@ -66,16 +66,16 @@ int main(int argc, char **argv) {
     {
         QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
         db.setDatabaseName(database);
-        if (!db.open()) return 15;
+        if (!db.open()) { qCritical() << "SQLite open failed:" << db.lastError().text(); return 15; }
         QSqlQuery query(db);
-        if (!query.exec(QStringLiteral("SELECT value,encoding FROM scan_results"))) return 16;
+        if (!query.exec(QStringLiteral("SELECT value,encoding FROM scan_results"))) { qCritical() << "SQLite query failed:" << query.lastError().text(); return 16; }
         QSet<QString> found;
         while (query.next()) found.insert(query.value(0).toString() + QLatin1Char('|') + query.value(1).toString());
-        if (!found.contains(QStringLiteral("ASCII_TEST_STRING|ASCII"))) return 17;
-        if (!found.contains(QStringLiteral("UTF8_中文测试|UTF-8"))) return 18;
-        if (!found.contains(QStringLiteral("UTF16_中文测试|UTF-16LE"))) return 19;
+        if (!found.contains(QStringLiteral("ASCII_TEST_STRING|ASCII"))) { qCritical() << "ASCII fixture missing"; return 17; }
+        if (!found.contains(QStringLiteral("UTF8_中文测试|UTF-8"))) { qCritical() << "UTF-8 fixture missing"; return 18; }
+        if (!found.contains(QStringLiteral("UTF16_中文测试|UTF-16LE"))) { qCritical() << "UTF-16LE fixture missing"; return 19; }
 #ifdef Q_OS_WIN
-        if (!found.contains(QStringLiteral("GBK_中文测试|GBK"))) return 20;
+        if (!found.contains(QStringLiteral("GBK_中文测试|GBK"))) { qCritical() << "GBK fixture missing"; return 20; }
 #endif
         db.close();
     }
