@@ -45,6 +45,17 @@ QString decodeGbk(const std::string &bytes) {
 #endif
 }
 
+int cjkCharacterCount(const QString &value) {
+    int count = 0;
+    for (QChar ch : value) {
+        const ushort u = ch.unicode();
+        if ((u >= 0x3400 && u <= 0x9fff) || (u >= 0xf900 && u <= 0xfaff) ||
+            (u >= 0x3040 && u <= 0x30ff) || (u >= 0xac00 && u <= 0xd7af))
+            ++count;
+    }
+    return count;
+}
+
 bool hasReplacement(const QString &value) {
     return value.contains(QChar::ReplacementCharacter);
 }
@@ -127,13 +138,19 @@ StringScanResult StringScanner::scanFile(const QString &sourcePath,
                     save(QString::fromLatin1(byteRun.data(), static_cast<qsizetype>(byteRun.size())),
                          byteRunStart, QStringLiteral("ASCII"));
                 } else {
-                    QString decoded = QString::fromUtf8(byteRun.data(), static_cast<qsizetype>(byteRun.size()));
-                    if (!hasReplacement(decoded) && isPrintableText(decoded)) {
-                        save(decoded, byteRunStart, QStringLiteral("UTF-8"));
-                    } else {
-                        decoded = decodeGbk(byteRun);
-                        if (!hasReplacement(decoded) && isPrintableText(decoded))
-                            save(decoded, byteRunStart, QStringLiteral("GBK"));
+                    const QString utf8 = QString::fromUtf8(byteRun.data(), static_cast<qsizetype>(byteRun.size()));
+                    const bool utf8Valid = !hasReplacement(utf8) && isPrintableText(utf8);
+                    const QString gbk = decodeGbk(byteRun);
+                    const bool gbkValid = !hasReplacement(gbk) && isPrintableText(gbk);
+                    if (utf8Valid && gbkValid && utf8 != gbk) {
+                        if (cjkCharacterCount(gbk) > cjkCharacterCount(utf8))
+                            save(gbk, byteRunStart, QStringLiteral("GBK"));
+                        else
+                            save(utf8, byteRunStart, QStringLiteral("UTF-8"));
+                    } else if (utf8Valid) {
+                        save(utf8, byteRunStart, QStringLiteral("UTF-8"));
+                    } else if (gbkValid) {
+                        save(gbk, byteRunStart, QStringLiteral("GBK"));
                     }
                 }
             }
