@@ -152,6 +152,12 @@ int main(int argc, char **argv) {
         qCritical() << "String result paging smoke test failed:" << stringPage.error;
         return 28;
     }
+    if (stringPage.cells.isEmpty() || stringPage.cells.first().size() != 4 ||
+        stringPage.cells.first().value(1) != QStringLiteral("UTF-8") ||
+        stringPage.cells.first().value(3) != sourcePath) {
+        qCritical() << "Scanner metadata paging failed";
+        return 32;
+    }
     const PageResult runtimePage = RuntimeStore::loadPage(database, true, QStringLiteral("4321"), 0);
     if (!runtimePage.error.isEmpty() || runtimePage.total < 1 || runtimePage.rows.isEmpty()) {
         qCritical() << "Runtime event paging smoke test failed:" << runtimePage.error;
